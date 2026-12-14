@@ -164,5 +164,121 @@ class ServerDispatchTests(unittest.TestCase):
             self.assertEqual(res["garmin_health"]["daily_steps"]["avg_steps"], 9500)
 
 
+class DashboardCompletenessAndServeTests(unittest.TestCase):
+    def test_completeness_audit_and_http_status(self):
+        import json
+        import sys
+        import threading
+        from http.server import ThreadingHTTPServer
+        import requests
+
+        dash_dir = Path(__file__).resolve().parents[1] / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import completeness
+        import serve
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Seed fake Garmin sleep + 1 error chunk
+            config.write_json(
+                root / "garmin" / "raw" / "sleep_summaries" / "2026-12-10_2026-12-14.json",
+                [{"calendarDate": "2026-12-13", "sleepTimeSeconds": 25200}],
+            )
+            config.write_json(
+                root / "garmin" / "raw" / "hrv_summaries" / "2026-12-10_2026-12-14.json",
+                {"error": "HTTP 429"},
+            )
+            # Seed fake Strava index + 1 detail
+            config.write_json(
+                root / "strava" / "activities_index.json",
+                {
+                    "activities": {
+                        "1": {"id": 1, "name": "R1", "sport_type": "Ride", "distance": 20000, "moving_time": 3600, "start_date_local": "2026-12-13T08:00:00Z"},
+                        "2": {"id": 2, "name": "R2", "sport_type": "VirtualRide", "distance": 15000, "moving_time": 2400, "start_date_local": "2026-12-12T08:00:00Z"},
+                    },
+                    "full_history_synced": True,
+                    "last_synced_at": 1700000000.0,
+                },
+            )
+            config.write_json(root / "strava" / "activities" / "1" / "detail.json", {"id": 1})
+
+            comp = completeness.compute_completeness(root, date(2026, 12, 14))
+            self.assertEqual(comp["garmin"]["total_error_chunks"], 1)
+            self.assertEqual(comp["strava"]["cached_activities"], 2)
+            self.assertEqual(comp["strava"]["details_cached"], 1)
+            self.assertEqual(comp["strava"]["details_missing"], 1)
+            self.assertEqual(comp["strava"]["details_pct"], 50.0)
+
+            html_path = root / "index.html"
+            httpd = ThreadingHTTPServer(("127.0.0.1", 0), serve.make_handler(root, html_path))
+            port = httpd.server_address[1]
+            t = threading.Thread(target=httpd.serve_forever, daemon=True)
+            t.start()
+            try:
+                r_page = requests.get(f"http://127.0.0.1:{port}/", timeout=5)
+                self.assertEqual(r_page.status_code, 200)
+                self.assertIn("資料完整度", r_page.text)
+
+                r_status = requests.get(f"http://127.0.0.1:{port}/api/status", timeout=5)
+                self.assertEqual(r_status.status_code, 200)
+                j = r_status.json()
+                self.assertTrue(j["server_mode"])
+                self.assertEqual(j["completeness"]["strava"]["details_missing"], 1)
+                self.assertIn("auto_sync", j)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+    def test_auto_backfill_manager_completes_missing_details(self):
+        import sys
+        import time
+
+        dash_dir = Path(__file__).resolve().parents[1] / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import auto_sync
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            config.write_json(
+                root / "strava" / "activities_index.json",
+                {
+                    "activities": {
+                        "1": {"id": 1, "name": "R1", "sport_type": "Ride", "distance": 20000, "moving_time": 3600, "start_date_local": "2026-12-13T08:00:00Z"},
+                        "2": {"id": 2, "name": "R2", "sport_type": "Ride", "distance": 15000, "moving_time": 2400, "start_date_local": "2026-12-12T08:00:00Z"},
+                    },
+                    "full_history_synced": True,
+                    "last_synced_at": time.time(),
+                },
+            )
+            config.write_json(root / "strava" / "activities" / "1" / "detail.json", {"id": 1})
+
+            rebuilt = []
+
+            def fake_get_detail(self_sc, aid, force_refresh=False):
+                config.write_json(self_sc.data_dir / "activities" / str(aid) / "detail.json", {"id": int(aid)})
+                return {"id": int(aid)}, False
+
+            with (
+                patch.object(strava_client.StravaClient, "sync_activity_index", return_value=([], {"api_calls": 0})),
+                patch.object(strava_client.StravaClient, "get_activity_detail", fake_get_detail),
+            ):
+                mgr = auto_sync.AutoBackfillManager(
+                    data_dir=root,
+                    on_rebuild=lambda: rebuilt.append(1),
+                )
+                self.assertTrue(mgr.start())
+                for _ in range(40):
+                    if mgr.status()["state"] == "completed":
+                        break
+                    time.sleep(0.1)
+                st = mgr.status()
+                self.assertEqual(st["state"], "completed")
+                self.assertEqual(st["fetched_this_session"], 1)
+                self.assertGreaterEqual(len(rebuilt), 1)
+                self.assertTrue((root / "strava" / "activities" / "2" / "detail.json").is_file())
+
+
 if __name__ == "__main__":
     unittest.main()

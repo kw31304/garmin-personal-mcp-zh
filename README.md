@@ -1,36 +1,67 @@
-# Garmin + Strava 整合 MCP（繁體中文）
+# Garmin 健康 ＋ Strava 運動整合 MCP（繁體中文）
 
-讓你的 AI 助理透過單一 MCP Server 同時讀取：
-- **Garmin Connect（健康數據）**：睡眠、HRV、Body Battery、靜止心率、壓力、每日步數、體重、VO2 Max、血氧與體能年齡。
-- **Strava（運動紀錄）**：活動清單、單筆活動詳情、跑步個人最佳成績、各運動項目歷史統計與完整活動同步。
+讓你的 AI 助理透過單一 MCP Server 同時讀取雙平台資料，並附帶**支援手機瀏覽的離線／互動整合儀錶板**與**智慧自動排程補齊**：
 
-所有金鑰與資料只存在你自己的電腦；針對 **Strava 免費 API 頻率限制（每 15 分鐘 100 次讀取 / 每日 1,000 次讀取）**，內建 Header 即時監控、安全額度保留、本機增量快取與 6 小時 Access Token 快取，避免誤燒額度或觸發 429 限流。
+- **Garmin Connect（健康數據）**：睡眠、HRV、Body Battery、靜止心率、壓力、每日步數、體重、VO2 Max、SpO2 血氧與體能年齡。
+- **Strava（運動紀錄）**：活動清單（含活動直達連結）、單筆活動詳情、跑步整場最佳成績、各運動項目歷史統計與完整歷史同步。
+- **整合儀錶板（`dashboard/`）**：深色手機響應式（RWD）單檔 HTML，包含「運動 (Strava)」、「健康 (Garmin)」、「訓練 vs 恢復」、「資料完整度」四大頁籤，支援與遠端比對、手動補齊與跨 15 分鐘視窗自動排程補齊。
 
-## 第一步：準備金鑰
+所有金鑰與同步資料只存在你自己的電腦（預設 `~/garmin-strava-data`），不經過第三方伺服器。
+
+---
+
+## 第一步：準備 API 金鑰
 
 ### 1. Garmin Personal API Key（健康數據）
-1. 用電腦瀏覽器登入 [Garmin Connect 網頁版](https://connect.garmin.com)
-2. 進「設定 -> 個人 API 金鑰」（Personal API Key）
-3. 建立金鑰並複製保存（只顯示一次）
+1. 用電腦瀏覽器登入 [Garmin Connect 網頁版](https://connect.garmin.com)。
+2. 前往「設定 → 個人 API 金鑰」（Personal API Key）。
+3. 接受條款並建立金鑰（建議選一年期），**立即複製保存**（金鑰只顯示一次）。
 
 ### 2. Strava API 憑證（運動紀錄）
-1. 登入 [Strava API 設定頁](https://www.strava.com/settings/api) 取得 `STRAVA_CLIENT_ID` 與 `STRAVA_CLIENT_SECRET`
-2. 透過 OAuth2 授權取得帶有 `activity:read_all,read` 權限的 `STRAVA_REFRESH_TOKEN`
+1. 前往 [Strava API 設定頁](https://www.strava.com/settings/api) 建立應用程式，取得 `STRAVA_CLIENT_ID` 與 `STRAVA_CLIENT_SECRET`（Authorization Callback Domain 可填 `localhost`）。
+2. 在瀏覽器開啟以下授權連結（將 `<CLIENT_ID>` 換成你的 ID），勾選權限並同意：
+   ```text
+   https://www.strava.com/oauth/authorize?client_id=<CLIENT_ID>&response_type=code&redirect_uri=http://localhost/exchange_token&approval_prompt=force&scope=read,activity:read_all
+   ```
+3. 跳轉至 `http://localhost/exchange_token?code=XXXX...` 後，複製網址列中的 `code` 參數，執行以下請求換取 `refresh_token`：
+   ```powershell
+   Invoke-RestMethod -Method Post -Uri "https://www.strava.com/oauth/token" -Body @{
+     client_id     = "<CLIENT_ID>"
+     client_secret = "<CLIENT_SECRET>"
+     code          = "<CODE>"
+     grant_type    = "authorization_code"
+   } | Select-Object refresh_token, expires_at
+   ```
 
-## 第二步：安裝
+---
 
-需要 Python 3.10 以上：
+## 第二步：安裝與環境設定
+
+需要 Python 3.10 以上（會自動安裝 `garmin-connect-personal-api-python` 與 `requests`）：
 
 ```bash
-cd D:\garmin-personal-mcp-zh
+git clone https://github.com/kw31304/garmin-personal-mcp-zh.git
+cd garmin-personal-mcp-zh
 pip install -e .
 ```
 
-安裝後可使用 `garmin-strava-mcp`（或相容舊指令 `garmin-personal-mcp`）。
+安裝完成後會註冊 `garmin-strava-mcp`（與相容指令 `garmin-personal-mcp`）。
 
-## 第三步：接上你的 AI 工具
+若要在本地端直接執行儀錶板或測試，可複製 `.env.example` 為 `.env`（已列於 `.gitignore`，不會被提交至 Git）並填入你的金鑰：
 
-把以下單一設定加進 MCP 設定檔（如 `claude_desktop_config.json`、`.cursor/mcp.json`、Antigravity `mcp_config.json`），即可同時替代原本分開的 Garmin 與 Strava MCP：
+```env
+GARMIN_PERSONAL_API_KEY=你的Garmin金鑰
+STRAVA_CLIENT_ID=你的Strava_Client_ID
+STRAVA_CLIENT_SECRET=你的Strava_Client_Secret
+STRAVA_REFRESH_TOKEN=你的Strava_Refresh_Token
+# FITNESS_DATA_DIR=~/garmin-strava-data
+```
+
+---
+
+## 第三步：接上你的 AI 工具（MCP）
+
+將以下單一設定加入 AI 工具的 MCP 設定檔（如 Claude Desktop、Cursor、Antigravity 等）：
 
 ```json
 {
@@ -48,44 +79,112 @@ pip install -e .
 }
 ```
 
-若本機目錄下已有 `.env`，Server 也會自動載入作為預設值（MCP 設定檔中的 `env` 優先順序較高）。
+> 若 `.env` 已設定好金鑰，Server 啟動時也會自動載入作為預設值；MCP 設定檔內的 `env` 優先順序較高。
 
-## 工具清單
+---
 
-### Garmin 健康數據
+## MCP 工具清單
+
+### Garmin（健康數據）
 | 工具 | 用途 |
 |---|---|
-| `garmin_profile` | Garmin 帳號設定與體重目標 |
-| `garmin_sleep` | 睡眠時長、分數、深睡／REM／淺睡組成 |
-| `garmin_recovery` | HRV、Body Battery、靜止心率、壓力 |
-| `garmin_daily` | 每日步數、距離與目標 |
+| `garmin_profile` | Garmin 帳號設定與當前體重目標 |
+| `garmin_sleep` | 睡眠時長、分數與深睡／REM／淺睡組成 |
+| `garmin_recovery` | 逐日 HRV、Body Battery、靜止心率與壓力 |
+| `garmin_daily` | 每日步數、距離與步數目標 |
 | `garmin_health_metrics` | 體重趨勢、VO2 Max、SpO2 血氧與體能年齡 |
 | `garmin_sync_health` | 將 Garmin 健康歷史同步到本機（可中斷續跑，略過已完成舊區段） |
 
-### Strava 運動紀錄（含免費 API 限流保護）
+### Strava（運動紀錄，含免費 API 限流保護與活動連結）
 | 工具 | 用途 |
 |---|---|
 | `strava_profile` | 選手資訊、官方近期／今年／生涯統計與最新一筆活動 |
-| `strava_activities` | 依日期區間與運動種類查活動清單（優先讀本機增量快取） |
+| `strava_activities` | 依日期區間與運動種類查活動清單（優先讀取本機增量快取，附 `url` 直達連結） |
 | `strava_activity_detail` | 單筆活動詳情（含分段 splits、best efforts、裝備），讀後快取於本機 |
-| `strava_personal_bests` | 1500／3000／5000／10000 公尺、半馬、全馬最佳成績 |
-| `strava_sport_records` | 每種運動的歷史紀錄：次數、總時數、總距離、總爬升、最長距離與時長 |
+| `strava_personal_bests` | 從 Strava 跑步歷史計算 1500／3000／5000／10000 公尺、半馬、全馬整場最佳成績 |
+| `strava_sport_records` | 每種運動的歷史統計：次數、總時數、總距離、總爬升、最長距離與時長 |
 | `strava_sync_all` | 增量同步活動至本機（每頁 200 筆節省額度，`detail` 採 `detail_budget` 限量） |
-| `strava_rate_limit` | 查看目前 Strava 15 分鐘／每日讀取額度、重設時間與本機快取數量 |
+| `strava_rate_limit` | 查看目前 Strava 15 分鐘／每日讀取額度、重設時間與本機快取狀態 |
 
 ### 整合分析與雙平台同步
 | 工具 | 用途 |
 |---|---|
 | `fitness_summary` | 結合指定天數的 Strava 運動量與 Garmin 睡眠／HRV／靜止心率／壓力／步數 |
-| `fitness_sync_all` | 一鍵同步 Garmin 健康數據與 Strava 運動紀錄到本機（預設 `~/garmin-strava-data`） |
+| `fitness_sync_all` | 一鍵同步 Garmin 健康數據與 Strava 運動紀錄到本機 |
 
-## Strava 免費 API 速率限制設計說明
+---
 
-Strava 免費 API 限制為 **每 15 分鐘 100 次讀取 / 每日 1,000 次讀取**（總請求上限為 200 / 2,000）。本專案採用以下保護機制：
+## 整合儀錶板與智慧自動排程
 
-1. **Header 即時追蹤**：每次請求皆讀取 `X-ReadRateLimit-Usage` / `X-ReadRateLimit-Limit` 並持久化至 `strava/rate_limit.json`。
-2. **安全額度保留**：查詢與批次同步會保留安全緩衝（如 15 分鐘留 3~10 次、每日留 20~50 次），接近上限時自動停止批次並回報重設時間，不盲目重試耗盡額度。
+專案內建完整儀錶板系統（詳細設計與欄位規則見 [docs/DASHBOARD.md](docs/DASHBOARD.md)）：
+
+### 互動模式（支援手動補齊與智慧自動排程）
+在 Windows 可直接雙擊 `dashboard/啟動儀錶板.bat`，或執行：
+
+```bash
+python dashboard/serve.py --lan --auto-sync
+```
+
+- **電腦瀏覽**：自動開啟 `http://127.0.0.1:8765/`
+- **手機瀏覽**：同一 Wi-Fi 下可使用終端機顯示的區域網路網址（`http://<區網IP>:8765/`）在手機開啟，介面自動切換為手機雙欄卡片與觸控圖表。
+- **資料完整度比對**：比對本機與 Garmin／Strava 遠端最新紀錄、Strava 官方 `stats` 統計、`detail.json` 下載進度，以及 Garmin 逐項健康天數覆蓋率與錯誤區塊。
+- **智慧自動補齊排程（`--auto-sync`）**：偵測到尚缺 Strava `detail.json` 或 Garmin 錯誤區塊時，自動依 Strava 免費額度安全分批抓取；15 分鐘額度將滿時自動休眠等待 `:00/:15/:30/:45 UTC` 重置並繼續抓完至 100%，網頁端每 3 秒更新進度與倒數。
+
+### 純靜態離線生成
+若只需產生單檔離線 HTML（無需啟動背景伺服器）：
+
+```bash
+python dashboard/generate_dashboard.py
+```
+
+輸出檔案位於 `dashboard/index.html`（已列於 `.gitignore`，不會上傳個人數據至 GitHub）。
+
+---
+
+## Strava 免費 API 速率限制保護機制
+
+Strava 免費 API 上限為 **每 15 分鐘 100 次讀取 / 每日 1,000 次讀取**（總請求上限為 200 / 2,000）。本專案採用以下機制避免觸發 429 封鎖：
+
+1. **Header 即時讀取（非盲目估算）**：每次收到 Strava API 回應即解析 `X-ReadRateLimit-Usage` / `X-ReadRateLimit-Limit`（與 `X-RateLimit-*`），記錄至 `strava/rate_limit.json`；僅在跨入尚未發送請求的新 15 分鐘／UTC 跨日視窗時，依官方重置時間將用量歸零。
+2. **安全額度緩衝**：一般查詢保留安全餘量，批次補齊與自動排程預設保留 15 分鐘 `10` 次、每日 `50` 次緩衝，到達門檻即停止並進入重置等待。
 3. **增量與本地快取**：
-   - `activities_index.json` 以每頁 200 筆（`per_page=200`）抓清單，1,000 筆運動僅需 5 次讀取；之後僅以 `after` 增量更新，並設 5 分鐘 TTL。
-   - 單筆 `detail.json` 讀過即存本機，再次查詢 0 次 API 消耗。
-   - OAuth Access Token 快取於 `.token_cache.json`（效期內重複啟動免重刷）。
+   - `activities_index.json` 以 `per_page=200` 分頁抓取，之後僅用 `after` 增量更新，並設 5 分鐘 TTL 快取。
+   - 單筆 `detail.json` 下載後永久快取於本機，重複查詢消耗 `0` 次額度。
+   - OAuth Access Token 快取於 `.token_cache.json`（效期內重啟免重刷）。
+
+---
+
+## 專案結構與測試
+
+```text
+garmin-personal-mcp-zh/
+├── src/garmin_personal_mcp/
+│   ├── config.py          # .env 載入、日期解析與 JSON 讀寫工具
+│   ├── garmin_client.py   # Garmin Connect 健康數據客戶端與同步工具
+│   ├── strava_client.py   # Strava API v3 客戶端、Header 限流追蹤與快取
+│   └── server.py          # stdio JSON-RPC 2.0 MCP Server
+├── dashboard/
+│   ├── completeness.py    # Garmin / Strava 本機完整度稽核與遠端比對
+│   ├── auto_sync.py       # 跨 15 分鐘視窗自動排程補齊引擎
+│   ├── generate_dashboard.py # 單檔 RWD HTML 儀錶板產生器
+│   ├── serve.py           # 本機互動 HTTP 伺服器與同步 API
+│   └── 啟動儀錶板.bat      # Windows 一鍵啟動腳本（含 --lan --auto-sync）
+├── docs/
+│   ├── DASHBOARD.md       # 儀錶板規格與擴充指南
+│   ├── EXTENDING.md       # 新增 MCP 工具開發指南
+│   └── CLOUD.md           # Cloudflare Workers 雲端版說明
+└── tests/
+    └── test_mcp.py        # 單元與伺服器端點整合測試
+```
+
+執行單元測試：
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+---
+
+## 授權
+
+MIT。Garmin、Garmin Connect 為 Garmin Ltd. 的商標；Strava 為 Strava, Inc. 的商標；本專案與兩者皆無隸屬關係，使用各平台 API 須遵守其各自服務條款。

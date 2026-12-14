@@ -1,34 +1,79 @@
-# 產生你的 Garmin + Strava 整合儀錶板（給 AI 助理看的指南）
+# Garmin + Strava 整合儀錶板指南
 
-使用者同意產生儀錶板後，照這份指南做。目標：一個單檔 HTML 儀錶板，運動（Strava）和健康（Garmin）兩個分頁，用使用者自己的真實資料，不補假數字，缺資料就顯示「尚無資料」。
+本專案已內建完整儀錶板產生器（`dashboard/generate_dashboard.py`）與本機互動伺服器（`dashboard/serve.py`），亦可作為 AI 助理依照真實資料製作或擴充單檔 HTML 儀錶板的規格依據。
 
-## 資料來源
+## 設計目標
 
-優先用本機同步資料（`fitness_sync_all` 的輸出資料夾，預設 `~/garmin-strava-data`）：
+- 產生單檔離線可開啟的 HTML 儀錶板（`dashboard/index.html`），CSS 與原生 JS 全數內嵌，無須外部 CDN 或後端即可檢視。
+- 嚴格遵守**「資料先聚合、只用真實數據、不補假數字」**原則；任何缺失的欄位一律顯示「尚無資料」或「—」。
+- **全面兼容手機瀏覽（Mobile-First RWD）**：支援 `360px` 至桌面寬度、零水平捲動、觸控友善分頁切換與圖表點擊提示，窄螢幕下表格自動轉換為卡片式排版。
 
-- `strava/activities_index.json` 與 `strava/activities/<id>/detail.json`：Strava 活動摘要與詳情（日期、種類、距離、移動時間、爬升、心率、功率）
-- `garmin/raw/`：Garmin 健康資料原始回應（睡眠、HRV、Body Battery、壓力、步數、體重、VO2 Max、血氧）
+---
 
-還沒同步過就先跑 `fitness_sync_all`，或直接用 MCP 工具即時查：`strava_personal_bests`、`strava_sport_records`、`strava_activities`、`garmin_sleep`、`garmin_recovery`、`garmin_daily`、`garmin_health_metrics`。
+## 資料來源與檔案位置
 
-## 運動分頁要放什麼
+優先讀取本機同步資料夾（`fitness_sync_all` 輸出位置，預設 `~/garmin-strava-data`）：
 
-1. **個人最佳成績卡**：依使用者主要運動放。跑步放 1500／3000／5000／10000 公尺、半馬、全馬；其他運動用 `garmin_sport_records` 的最長距離、最長時長。標明是整場成績還是分段成績，不要混寫。
-2. **近況量**：近 7／30／90 天的活動次數、總時數、總距離。
-3. **運動種類比例**：近 90 天各種類的時間占比。
-4. **每週／每月量**：近 12 週、近 12 個月的總時數長條圖。
-5. **最近活動列表**：最新 10 筆，日期、種類、距離、時長、平均心率。
+- **Strava 運動紀錄**：
+  - `strava/activities_index.json`：全部活動摘要索引（含活動 ID、名稱、種類、距離、移動時間、爬升、平均心率、功率、`url` 連結）
+  - `strava/athlete_profile.json`：選手檔案與官方 `stats` 統計
+  - `strava/activities/<id>/detail.json`：單筆詳細紀錄
+  - `strava/rate_limit.json`：Strava API 官方 Response Header 額度快照
+- **Garmin 健康數據**：
+  - `garmin/raw/sleep_summaries/`：每日睡眠時長、分數、深睡／REM／淺睡
+  - `garmin/raw/hrv_summaries/`：夜間平均 HRV、週均與狀態
+  - `garmin/raw/body_battery/`：每日 Body Battery 數值陣列（取最高／最低）
+  - `garmin/raw/daily_summaries/`：靜止心率與平均壓力
+  - `garmin/raw/steps/`：每日步數與步數目標
+  - `garmin/raw/weight/`、`vo2_max/`、`fitness_age/`：體重體脂、最大攝氧量與體能年齡
 
-## 健康分頁要放什麼
+若本機尚無資料，先執行 `fitness_sync_all` 或從儀錶板的「資料完整度」分頁進行手動／自動補齊。
 
-1. **睡眠**：近 30 天每晚時數和分數趨勢、本月 vs 上月平均、深睡／REM／淺睡組成。
-2. **恢復**：Body Battery、HRV、靜止心率趨勢。
-3. **日常**：壓力、步數趨勢，體重變化，VO2 Max（有資料才放）。
+---
 
-## 製作規則
+## 四大分頁規格
 
-- 單檔 HTML，CSS 和 JS 都寫在同一個檔案，圖表用純 CSS／SVG 或輕量圖表庫，不要依賴後端。
-- 深色底、清楚的大字，手機上看得清楚；數字要標單位和日期範圍。
-- 資料先聚合再嵌入，不要把全部原始 JSON 塞進 HTML。
-- 缺資料的區塊顯示「尚無資料」，絕對不要估算或補假數字。
-- 做好後告訴使用者檔案在哪裡、怎麼打開，並問要不要每天自動更新（排程重新同步加重新產生）。
+### 1. 運動 (`Strava`)
+1. **近況運動量**：近 `7 / 30 / 90` 天的活動次數、總時數、總距離與總爬升（標明精確日期範圍）。
+2. **主運動里程碑（騎乘）**：生涯騎乘總次數／距離／時數／爬升、單次最長距離、單次最大爬升、100 公里級（95–108 km）最快整場，**均附 Strava 活動頁直達連結**。
+3. **近 90 天運動種類占比**：依運動種類（`Ride`、`VirtualRide`、`Run` 等）計算時數與百分比堆疊條。
+4. **訓練量趨勢圖**：近 `12 週` 與近 `12 個月` 總運動時數長條圖（SVG 響應式，點擊或滑過顯示小時、距離與次數）。
+5. **最近 10 筆活動列表**：日期、種類、可點擊活動名稱（`https://www.strava.com/activities/<id>`）、距離、移動時間、爬升、平均心率與平均功率；手機寬度（`<= 640px`）自動轉為活動卡片。
+6. **各運動種類歷史統計 & 跑步整場最佳成績**：列舉所有運動累計與單次最長紀錄，以及 `1500 / 3000 / 5000 / 10000 公尺`、半馬、全馬整場最佳成績（無紀錄顯示「尚無資料」）。
+
+### 2. 健康 (`Garmin`)
+1. **睡眠總覽與趨勢**：近 30 天平均睡眠時數與分數、本月 vs 上月平均對比、近 30 天逐晚時數柱狀圖、睡眠分數折線圖，以及深睡／REM／淺睡平均組成比例。
+2. **恢復趨勢（近 30 天）**：夜間平均 HRV（`ms`）與靜止心率（`bpm`）雙線圖、Body Battery 每日最高／最低折線圖。
+3. **日常與身體組成**：近 30 天每日壓力折線圖、每日步數達標著色柱狀圖、最新體重／BMI／體脂、VO2 Max 與 Garmin 體能年齡。
+
+### 3. 訓練 vs 恢復 (`Combo`)
+- 將近 30 天 **Strava 每日訓練時數** 與 **Garmin 睡眠時數、夜間 HRV** 對齊在同一日期軸，並附近 14 天逐日對照表（手機自動轉為卡片），便於觀察高強度訓練後的恢復變化。
+
+### 4. 資料完整度 (`Sync & Audit`)
+1. **執行模式偵測**：
+   - 透過 `dashboard/serve.py` 開啟時進入「本機互動伺服器模式」，啟用遠端比對、手動補齊與自動排程按鈕。
+   - 直接開啟 `dashboard/index.html`（`file://`）時為「靜態離線檢視模式」，仍完整顯示本機完整度數據，並提示啟動伺服器指令。
+2. **智慧自動補齊排程（`AutoBackfillManager`）**：
+   - 顯示目前排程狀態（待命中／執行中／等待額度重置倒數／已完成／已暫停）、本階段已補抓筆數與即時日誌。
+   - 每 3 秒自動輪詢 `/api/status`，每完成一批即刷新 `/api/payload` 並重繪全部分頁。
+3. **本機 vs 遠端比對與手動控制**：
+   - **遠端比對**：即時檢查 Strava 最新活動與官方 `stats`，以及 Garmin 近 5 天遠端最新資料日期。
+   - **Strava 區塊**：顯示活動清單數量、官方 `stats` 對比、`detail.json` 完成百分比進度條、15 分鐘／每日 API 剩餘額度、增量同步／完整重掃／20・50・80 筆 `detail.json` 補抓按鈕，以及尚缺明細的活動清單（含單筆「補抓此筆」按鈕）。
+   - **Garmin 區塊**：顯示涵蓋天數、raw 檔案數、錯誤區塊數、各類別有紀錄天數／近 30 天完整度，並提供「近 14 天快速補齊」、「重抓錯誤／缺漏區塊」與「指定起始日期補齊」。
+
+---
+
+## 常用指令
+
+```bash
+# 僅重新生成靜態單檔 HTML（dashboard/index.html）
+python dashboard/generate_dashboard.py
+
+# 啟動本機互動伺服器（預設 127.0.0.1:8765）
+python dashboard/serve.py
+
+# 開放區網手機連線並於啟動時自動排程補齊缺漏資料
+python dashboard/serve.py --lan --auto-sync
+```
+
+Windows 環境可直接雙擊 `dashboard/啟動儀錶板.bat`，腳本會自動偵測已安裝相依套件的 Python 環境並以 `--lan --auto-sync` 模式啟動。
