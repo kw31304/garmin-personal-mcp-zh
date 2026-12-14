@@ -4,15 +4,19 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "garmin-personal-mcp-zh"
-version = "0.1.0"
-description = "讓 AI 助理透過 Garmin 官方 Personal API 讀取你自己的 Garmin Connect 資料（繁體中文 MCP Server）"
+version = "0.2.0"
+description = "整合 Garmin Personal API（健康數據）與 Strava API（運動紀錄）的繁體中文 MCP Server"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.10"
-dependencies = ["garmin-connect-personal-api-python>=1.1.0"]
+dependencies = [
+    "garmin-connect-personal-api-python>=1.1.0",
+    "requests>=2.31",
+]
 
 [project.scripts]
 garmin-personal-mcp = "garmin_personal_mcp.server:main"
+garmin-strava-mcp = "garmin_personal_mcp.server:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

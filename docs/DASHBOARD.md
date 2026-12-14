@@ -1,15 +1,15 @@
-# 產生你的 Garmin 儀錶板（給 AI 助理看的指南）
+# 產生你的 Garmin + Strava 整合儀錶板（給 AI 助理看的指南）
 
-使用者同意產生儀錶板後，照這份指南做。目標：一個單檔 HTML 儀錶板，運動和健康兩個分頁，用使用者自己的真實資料，不補假數字，缺資料就顯示「尚無資料」。
+使用者同意產生儀錶板後，照這份指南做。目標：一個單檔 HTML 儀錶板，運動（Strava）和健康（Garmin）兩個分頁，用使用者自己的真實資料，不補假數字，缺資料就顯示「尚無資料」。
 
 ## 資料來源
 
-優先用本機同步資料（`garmin_sync_all` 的輸出資料夾，預設 `~/garmin-data`）：
+優先用本機同步資料（`fitness_sync_all` 的輸出資料夾，預設 `~/garmin-strava-data`）：
 
-- `activities/<id>/summary.json`：每筆活動摘要（日期、種類、距離、時長、心率、訓練負荷）
-- `raw/`：健康資料原始回應（睡眠、HRV、Body Battery、壓力、步數、體重）
+- `strava/activities_index.json` 與 `strava/activities/<id>/detail.json`：Strava 活動摘要與詳情（日期、種類、距離、移動時間、爬升、心率、功率）
+- `garmin/raw/`：Garmin 健康資料原始回應（睡眠、HRV、Body Battery、壓力、步數、體重、VO2 Max、血氧）
 
-還沒同步過就先跑 `garmin_sync_all`，或直接用 MCP 工具即時查：`garmin_personal_bests`、`garmin_sport_records`、`garmin_sleep`、`garmin_recovery`、`garmin_daily`。
+還沒同步過就先跑 `fitness_sync_all`，或直接用 MCP 工具即時查：`strava_personal_bests`、`strava_sport_records`、`strava_activities`、`garmin_sleep`、`garmin_recovery`、`garmin_daily`、`garmin_health_metrics`。
 
 ## 運動分頁要放什麼
 
