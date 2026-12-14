@@ -106,6 +106,8 @@ class StravaClientCacheTests(unittest.TestCase):
                 self.assertFalse(meta["from_cache"])
                 self.assertTrue(meta["full_history_synced"])
                 self.assertEqual(mock_get.call_count, 1)
+                slim = strava_client.slim_strava_activity(acts[0])
+                self.assertEqual(slim["url"], f"https://www.strava.com/activities/{slim['activity_id']}")
 
                 # Second call within TTL hits local cache with 0 API calls
                 acts2, meta2 = sc.sync_activity_index()

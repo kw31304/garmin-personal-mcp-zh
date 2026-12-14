@@ -3,5 +3,6 @@ __pycache__/
 *.pyc
 garmin-data/
 garmin-strava-data/
+dashboard/index.html
 *.egg-info/
 .pytest_cache/

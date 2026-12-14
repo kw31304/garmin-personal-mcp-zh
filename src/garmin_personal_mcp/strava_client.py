@@ -164,8 +164,10 @@ def slim_strava_activity(a: dict[str, Any]) -> dict[str, Any]:
     elapsed_s = a.get("elapsed_time") or 0
     avg_speed = a.get("average_speed") or 0
     pace_sec_km = round(1000 / avg_speed) if avg_speed > 0 and "Run" in sport else None
+    aid = a.get("id")
     return {
-        "activity_id": str(a.get("id")),
+        "activity_id": str(aid) if aid is not None else None,
+        "url": f"https://www.strava.com/activities/{aid}" if aid is not None else None,
         "date": (a.get("start_date_local") or a.get("start_date") or "")[:10],
         "start_date_local": a.get("start_date_local"),
         "name": a.get("name"),
