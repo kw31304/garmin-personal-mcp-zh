@@ -182,7 +182,14 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
             b["km"] = round(b["km"] + (a.get("distance") or 0) / 1000, 1)
             b["count"] += 1
 
-    # Daily workout map for last 30 days (used in Combined tab)
+    # Full-history daily calendar map for training calendar
+    calendar_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for a in acts:
+        d_str = act_date(a)
+        if d_str:
+            calendar_by_date[d_str].append(slim_strava_activity(a))
+
+    # Daily workout map for last 30 days
     daily_workouts: dict[str, dict[str, Any]] = defaultdict(lambda: {"hours": 0.0, "km": 0.0, "count": 0, "suffer": 0.0})
     start_30 = (today - timedelta(days=29)).isoformat()
     for a in acts:
@@ -209,6 +216,7 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         "monthly_12": [monthly_buckets[k] for k in monthly_order],
         "recent_10": [slim_strava_activity(a) for a in acts[:10]],
         "daily_30": dict(daily_workouts),
+        "calendar_by_date": dict(calendar_by_date),
     }
 
 
@@ -368,6 +376,16 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
                     }
     vo2_list = sorted(vo2_entries.values(), key=lambda x: x["date"])
 
+    # Hydration
+    hydration_by_date: dict[str, int] = {}
+    for chunk in _load_garmin_chunks(raw_dir, "hydration"):
+        if not isinstance(chunk, list):
+            continue
+        for r in chunk:
+            d = r.get("calendarDate")
+            if d and r.get("valueInML") is not None:
+                hydration_by_date[d] = int(round(float(r["valueInML"])))
+
     # Fitness Age
     fa_chunks = _load_garmin_chunks(raw_dir, "fitness_age")
     fitness_age = None
@@ -378,6 +396,61 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
             "fitness_age": round(float(fa["fitnessAge"]), 1) if fa.get("fitnessAge") is not None else None,
             "achievable_age": round(float(fa["achievableFitnessAge"]), 1) if fa.get("achievableFitnessAge") is not None else None,
         }
+
+    # Full-history per-date health map for Training Calendar
+    vo2_by_date = {v["date"]: v["value"] for v in vo2_list}
+    all_health_dates = (
+        set(sleep_by_date)
+        | set(hrv_by_date)
+        | set(bb_by_date)
+        | set(rhr_by_date)
+        | set(stress_by_date)
+        | set(steps_by_date)
+        | set(weight_by_date)
+        | set(vo2_by_date)
+        | set(hydration_by_date)
+    )
+    calendar_health: dict[str, dict[str, Any]] = {}
+    for d in sorted(all_health_dates):
+        entry: dict[str, Any] = {}
+        sl = sleep_by_date.get(d)
+        if sl:
+            entry["sl_h"] = sl["hours"]
+            if sl["score"] is not None:
+                entry["sl_sc"] = sl["score"]
+            entry["deep"] = sl["deep_h"]
+            entry["rem"] = sl["rem_h"]
+            entry["light"] = sl["light_h"]
+        hv = hrv_by_date.get(d)
+        if hv:
+            if hv.get("last_night") is not None:
+                entry["hrv"] = hv["last_night"]
+            if hv.get("status"):
+                entry["hrv_st"] = hv["status"]
+        bb = bb_by_date.get(d)
+        if bb:
+            entry["bb_h"] = bb["high"]
+            entry["bb_l"] = bb["low"]
+        if d in rhr_by_date:
+            entry["rhr"] = rhr_by_date[d]
+        if d in stress_by_date:
+            entry["st"] = stress_by_date[d]
+        stp = steps_by_date.get(d)
+        if stp and stp.get("steps") is not None:
+            entry["steps"] = stp["steps"]
+            if stp.get("goal") is not None:
+                entry["goal"] = stp["goal"]
+        wt = weight_by_date.get(d)
+        if wt:
+            entry["wt"] = wt["kg"]
+            if wt.get("body_fat_pct") is not None:
+                entry["fat"] = wt["body_fat_pct"]
+        if d in vo2_by_date:
+            entry["vo2"] = vo2_by_date[d]
+        if d in hydration_by_date:
+            entry["hyd"] = hydration_by_date[d]
+        if entry:
+            calendar_health[d] = entry
 
     # Latest summary metrics (30d)
     hrv_vals = [d["hrv"] for d in days_30 if d["hrv"] is not None]
@@ -406,6 +479,7 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
         "weight": weight_list,
         "vo2_max": vo2_list,
         "fitness_age": fitness_age,
+        "calendar_health": calendar_health,
     }
 
 
@@ -484,37 +558,149 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     color: var(--muted);
     margin-top: 2px;
   }
-  .tabs {
-    display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 5px;
+  .nav-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    align-items: center;
+  }
+  .nav-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 6px 11px;
+    border-radius: 999px;
     background: var(--card);
     border: 1px solid var(--border);
-    padding: 4px;
-    border-radius: 12px;
-    width: 100%;
-    max-width: 540px;
-  }
-  .tab-btn {
-    appearance: none;
-    border: 0;
-    background: transparent;
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     font-weight: 600;
-    padding: 10px 6px;
-    min-height: 42px;
-    border-radius: 9px;
-    cursor: pointer;
-    transition: all 0.18s ease;
-    white-space: nowrap;
+    text-decoration: none;
+    min-height: 34px;
+    transition: all 0.15s ease;
   }
-  .tab-btn.active[data-tab="sport"] { background: rgba(252, 82, 0, 0.18); color: #ff7b3b; }
-  .tab-btn.active[data-tab="health"] { background: rgba(0, 180, 216, 0.18); color: #38bdf8; }
-  .tab-btn.active[data-tab="combo"] { background: rgba(16, 185, 129, 0.18); color: #34d399; }
-  .tab-btn.active[data-tab="sync"] { background: rgba(129, 140, 248, 0.22); color: #a5b4fc; }
-  .panel { display: none; }
-  .panel.active { display: block; }
+  .nav-pill:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
+
+  /* Training Calendar */
+  .cal-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  .cal-nav {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .cal-summary {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    font-size: 0.82rem;
+    margin-bottom: 12px;
+  }
+  .cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .cal-dow {
+    text-align: center;
+    font-size: 0.74rem;
+    font-weight: 700;
+    color: var(--muted);
+    padding: 4px 0;
+  }
+  .cal-cell {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 6px;
+    min-height: 88px;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+    transition: border-color 0.15s ease, background 0.15s ease;
+  }
+  .cal-cell:hover { border-color: rgba(255,255,255,0.25); }
+  .cal-cell.empty {
+    background: transparent;
+    border-color: transparent;
+    cursor: default;
+  }
+  .cal-cell.selected {
+    border-color: #38bdf8;
+    background: rgba(56, 189, 248, 0.09);
+    box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.35);
+  }
+  .cal-cell.today .cal-day-num {
+    color: #38bdf8;
+    font-weight: 800;
+  }
+  .cal-day-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 4px;
+  }
+  .cal-day-num {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: var(--muted);
+  }
+  .cal-w-pill {
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 2px 5px;
+    border-radius: 5px;
+    color: #fff;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .cal-h-row {
+    margin-top: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    font-size: 0.68rem;
+    color: var(--muted);
+  }
+  .cal-dots { display: none; gap: 3px; align-items: center; flex-wrap: wrap; margin-top: auto; }
+  .cal-dot { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+  .cal-detail {
+    margin-top: 14px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+  .health-chips {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+  .health-chip {
+    background: var(--card-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 8px 10px;
+    font-size: 0.76rem;
+    color: var(--muted);
+  }
+  .health-chip strong {
+    display: block;
+    font-size: 0.96rem;
+    color: var(--text);
+    margin-top: 2px;
+  }
 
   .section-title {
     font-size: 0.98rem;
@@ -759,6 +945,32 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   .btn-garmin { background: rgba(0, 180, 216, 0.22); border-color: rgba(0, 180, 216, 0.45); color: #56ccf2; }
   .btn-indigo { background: rgba(129, 140, 248, 0.22); border-color: rgba(129, 140, 248, 0.45); color: #a5b4fc; }
   .btn-sm { padding: 5px 10px; min-height: 32px; font-size: 0.78rem; border-radius: 8px; }
+  .pager {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    margin-top: 14px;
+  }
+  .page-btn {
+    appearance: none;
+    min-width: 34px;
+    height: 34px;
+    padding: 0 9px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--card-2);
+    color: var(--muted);
+    font-size: 0.82rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+  .page-btn:hover:not(:disabled) { color: var(--text); border-color: rgba(255,255,255,0.25); }
+  .page-btn.active { background: rgba(252, 82, 0, 0.22); border-color: rgba(252, 82, 0, 0.55); color: #ff8c57; }
+  .page-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .page-ellipsis { color: var(--muted); font-size: 0.85rem; padding: 0 4px; }
   .input-ctl {
     background: var(--card-2);
     color: var(--text);
@@ -800,14 +1012,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   @media (max-width: 640px) {
     .wrap { padding: 12px 12px 48px; }
     .header { padding: 10px 12px; margin: -12px -12px 16px; }
-    .tabs { max-width: 100%; }
-    .tab-btn { font-size: 0.78rem; padding: 8px 4px; }
     .card { padding: 14px; border-radius: 14px; }
     .desktop-table { display: none; }
     .mobile-list { display: block; }
-  }
-  @media (max-width: 400px) {
-    .tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .cal-grid { gap: 4px; }
+    .cal-cell { min-height: 54px; padding: 4px; border-radius: 8px; }
+    .cal-w-pill, .cal-h-row { display: none; }
+    .cal-dots { display: flex; }
   }
 </style>
 </head>
@@ -816,22 +1027,22 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
   <header class="header">
     <div class="header-inner">
       <div class="brand">
-        <h1><span class="dot-strava"></span><span class="dot-garmin"></span> Garmin 健康 ＋ Strava 運動儀錶板</h1>
+        <h1><span class="dot-strava"></span><span class="dot-garmin"></span> Garmin 健康 ＋ Strava 訓練日曆</h1>
         <div class="meta-line" id="meta-line"></div>
       </div>
-      <nav class="tabs" role="tablist">
-        <button class="tab-btn active" data-tab="sport" role="tab">運動 (Strava)</button>
-        <button class="tab-btn" data-tab="health" role="tab">健康 (Garmin)</button>
-        <button class="tab-btn" data-tab="combo" role="tab">訓練 vs 恢復</button>
-        <button class="tab-btn" data-tab="sync" role="tab">資料完整度</button>
+      <nav class="nav-pills" aria-label="快速跳轉">
+        <a class="nav-pill" href="#sec-calendar">訓練日曆</a>
+        <a class="nav-pill" href="#sec-sport">運動統計</a>
+        <a class="nav-pill" href="#sec-health">健康趨勢</a>
+        <a class="nav-pill" href="#sec-sync">資料完整度</a>
       </nav>
     </div>
   </header>
 
-  <section id="tab-sport" class="panel active"></section>
-  <section id="tab-health" class="panel"></section>
-  <section id="tab-combo" class="panel"></section>
-  <section id="tab-sync" class="panel"></section>
+  <section id="sec-calendar"></section>
+  <section id="sec-sport"></section>
+  <section id="sec-health"></section>
+  <section id="sec-sync"></section>
 </div>
 
 <script>
@@ -985,10 +1196,141 @@ function bindChartTips(root) {
   });
 }
 
+const _NOW = new Date();
+const CUR_YEAR = String(_NOW.getFullYear());
+const CUR_MONTH = String(_NOW.getMonth() + 1).padStart(2, "0");
+let HIST_YEAR = CUR_YEAR;
+let HIST_MONTH = CUR_MONTH;
+let HIST_QUERY = "";
+let HIST_PAGE = 1;
+const HIST_PAGE_SIZE = 10;
+
+function getAllStravaActivities() {
+  const byDate = (DATA.strava && DATA.strava.calendar_by_date) || {};
+  const list = Object.values(byDate).flat();
+  if (!list.length) return (DATA.strava && DATA.strava.recent_10) || [];
+  list.sort((a, b) => (b.start_date_local || b.date || "").localeCompare(a.start_date_local || a.date || ""));
+  return list;
+}
+
+function buildPageTokens(cur, total) {
+  if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+  const keep = new Set([1, 2, total - 1, total, cur - 1, cur, cur + 1].filter(p => p >= 1 && p <= total));
+  const sorted = [...keep].sort((a, b) => a - b);
+  const tokens = [];
+  for (let i = 0; i < sorted.length; i++) {
+    if (i > 0 && sorted[i] - sorted[i - 1] > 1) tokens.push("...");
+    tokens.push(sorted[i]);
+  }
+  return tokens;
+}
+
+function renderHistoryList() {
+  const sumEl = document.getElementById("hist-summary");
+  const listEl = document.getElementById("hist-list");
+  if (!sumEl || !listEl) return;
+
+  const all = getAllStravaActivities();
+  const q = HIST_QUERY.trim().toLowerCase();
+  const filtered = all.filter(a => {
+    const d = a.date || "";
+    if (HIST_YEAR && !d.startsWith(HIST_YEAR)) return false;
+    if (HIST_MONTH && d.slice(5, 7) !== HIST_MONTH) return false;
+    if (q) {
+      const hay = `${a.name || ""} ${a.type || ""} ${d}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(filtered.length / HIST_PAGE_SIZE));
+  if (HIST_PAGE > totalPages) HIST_PAGE = totalPages;
+  if (HIST_PAGE < 1) HIST_PAGE = 1;
+  const startIdx = (HIST_PAGE - 1) * HIST_PAGE_SIZE;
+  const shown = filtered.slice(startIdx, startIdx + HIST_PAGE_SIZE);
+
+  const totSec = filtered.reduce((acc, a) => acc + Number(a.moving_seconds || 0), 0);
+  const totKm = filtered.reduce((acc, a) => acc + Number(a.distance_km || 0), 0);
+  const totElev = filtered.reduce((acc, a) => acc + Number(a.elevation_gain_m || 0), 0);
+
+  sumEl.innerHTML = `符合 <strong>${filtered.length}</strong> / ${all.length} 筆 ｜ ${(totSec / 3600).toFixed(1)} 小時 ｜ ${totKm.toFixed(1)} km ｜ 爬升 ${Math.round(totElev).toLocaleString()} m`;
+
+  if (!shown.length) {
+    listEl.innerHTML = `<div class="empty-note">查無符合條件的 Strava 活動。</div>`;
+    return;
+  }
+
+  const desktopRows = shown.map(a => `
+    <tr>
+      <td>${esc(a.date)}</td>
+      <td><span class="badge badge-strava">${esc(a.type)}</span></td>
+      <td>${actLink(a)}${fitLink(a)}</td>
+      <td class="num">${a.distance_km} km</td>
+      <td class="num">${esc(a.moving_time)}</td>
+      <td class="num">${a.elevation_gain_m} m</td>
+      <td class="num">${a.avg_hr ? `${Math.round(a.avg_hr)} bpm` : "—"}</td>
+      <td class="num">${a.avg_watts ? `${Math.round(a.avg_watts)} W` : "—"}</td>
+    </tr>`).join("");
+
+  const mobileCards = shown.map(a => `
+    <div class="act-card">
+      <div class="act-card-top">
+        <span class="badge badge-strava">${esc(a.type)}</span>
+        <span style="font-size:0.78rem;color:var(--muted)">${esc(a.date)}</span>
+      </div>
+      <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
+      <div class="act-card-metrics">
+        <div>距離<strong>${a.distance_km} km</strong></div>
+        <div>時間<strong>${esc(a.moving_time)}</strong></div>
+        <div>爬升<strong>${a.elevation_gain_m} m</strong></div>
+        <div>均心<strong>${a.avg_hr ? Math.round(a.avg_hr) + " bpm" : "—"}</strong></div>
+        <div>均功<strong>${a.avg_watts ? Math.round(a.avg_watts) + " W" : "—"}</strong></div>
+        <div>負荷<strong>${a.suffer_score ? Math.round(a.suffer_score) : "—"}</strong></div>
+      </div>
+    </div>`).join("");
+
+  let pagerHtml = "";
+  if (totalPages > 1) {
+    const tokens = buildPageTokens(HIST_PAGE, totalPages);
+    const btnHtml = tokens.map(t =>
+      t === "..."
+        ? `<span class="page-ellipsis">……</span>`
+        : `<button class="page-btn ${t === HIST_PAGE ? "active" : ""}" data-page="${t}">${t}</button>`
+    ).join("");
+    pagerHtml = `
+      <div class="pager" role="navigation" aria-label="活動分頁">
+        <button class="page-btn" data-page="${HIST_PAGE - 1}" ${HIST_PAGE <= 1 ? "disabled" : ""}>‹</button>
+        ${btnHtml}
+        <button class="page-btn" data-page="${HIST_PAGE + 1}" ${HIST_PAGE >= totalPages ? "disabled" : ""}>›</button>
+      </div>`;
+  }
+
+  listEl.innerHTML = `
+    <div class="desktop-table table-wrap">
+      <table>
+        <thead><tr><th>日期</th><th>種類</th><th>名稱</th><th class="num">距離</th><th class="num">移動時間</th><th class="num">爬升</th><th class="num">均心</th><th class="num">均功</th></tr></thead>
+        <tbody>${desktopRows}</tbody>
+      </table>
+    </div>
+    <div class="mobile-list">${mobileCards}</div>
+    ${pagerHtml}
+  `;
+
+  listEl.querySelectorAll(".page-btn[data-page]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const p = Number(btn.dataset.page);
+      if (p >= 1 && p <= totalPages && p !== HIST_PAGE) {
+        HIST_PAGE = p;
+        renderHistoryList();
+      }
+    });
+  });
+}
+
 function renderSportTab() {
   const s = DATA.strava;
   const rh = s.ride_highlights;
-  const el = document.getElementById("tab-sport");
+  const el = document.getElementById("sec-sport");
 
   const windowsHtml = s.windows.map(w => `
     <div class="card">
@@ -1036,34 +1378,13 @@ function renderSportTab() {
     `<div class="legend-item"><span class="legend-swatch" style="background:${sportColor(it.type)}"></span><span>${esc(it.type)}：${it.hours} 小時（${it.pct}% / ${it.count} 次）</span></div>`
   ).join("") || `<span class="empty-note">尚無資料</span>`;
 
-  const desktopRows = s.recent_10.map(a => `
-    <tr>
-      <td>${esc(a.date)}</td>
-      <td><span class="badge badge-strava">${esc(a.type)}</span></td>
-      <td>${actLink(a)}${fitLink(a)}</td>
-      <td class="num">${a.distance_km} km</td>
-      <td class="num">${esc(a.moving_time)}</td>
-      <td class="num">${a.elevation_gain_m} m</td>
-      <td class="num">${a.avg_hr ? `${Math.round(a.avg_hr)} bpm` : "—"}</td>
-      <td class="num">${a.avg_watts ? `${Math.round(a.avg_watts)} W` : "—"}</td>
-    </tr>`).join("");
-
-  const mobileCards = s.recent_10.map(a => `
-    <div class="act-card">
-      <div class="act-card-top">
-        <span class="badge badge-strava">${esc(a.type)}</span>
-        <span style="font-size:0.78rem;color:var(--muted)">${esc(a.date)}</span>
-      </div>
-      <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
-      <div class="act-card-metrics">
-        <div>距離<strong>${a.distance_km} km</strong></div>
-        <div>時間<strong>${esc(a.moving_time)}</strong></div>
-        <div>爬升<strong>${a.elevation_gain_m} m</strong></div>
-        <div>均心<strong>${a.avg_hr ? Math.round(a.avg_hr) + " bpm" : "—"}</strong></div>
-        <div>均功<strong>${a.avg_watts ? Math.round(a.avg_watts) + " W" : "—"}</strong></div>
-        <div>負荷<strong>${a.suffer_score ? Math.round(a.suffer_score) : "—"}</strong></div>
-      </div>
-    </div>`).join("");
+  const allActs = getAllStravaActivities();
+  const years = [...new Set([CUR_YEAR, ...allActs.map(a => (a.date || "").slice(0, 4)).filter(Boolean)])].sort().reverse();
+  const yearOpts = `<option value="">全部年份</option>` + years.map(y => `<option value="${y}" ${HIST_YEAR === y ? "selected" : ""}>${y} 年</option>`).join("");
+  const monthOpts = `<option value="">全部月份</option>` + Array.from({ length: 12 }, (_, i) => {
+    const mm = String(i + 1).padStart(2, "0");
+    return `<option value="${mm}" ${HIST_MONTH === mm ? "selected" : ""}>${mm} 月</option>`;
+  }).join("");
 
   const sportRecRows = s.sport_records.map(r => `
     <tr>
@@ -1106,15 +1427,16 @@ function renderSportTab() {
       </div>
     </div>
 
-    <div class="section-title">最近 10 筆活動</div>
+    <div class="section-title">歷史活動清單<span class="section-sub" id="hist-summary"></span></div>
     <div class="card">
-      <div class="desktop-table table-wrap">
-        <table>
-          <thead><tr><th>日期</th><th>種類</th><th>名稱</th><th class="num">距離</th><th class="num">移動時間</th><th class="num">爬升</th><th class="num">均心</th><th class="num">均功</th></tr></thead>
-          <tbody>${desktopRows}</tbody>
-        </table>
+      <div class="ctl-row" style="margin-top:0;margin-bottom:12px">
+        <select class="input-ctl" id="hist-year">${yearOpts}</select>
+        <select class="input-ctl" id="hist-month">${monthOpts}</select>
+        <input class="input-ctl" type="search" id="hist-q" value="${esc(HIST_QUERY)}" placeholder="搜尋活動名稱或種類（如 烏來、Ride）..." style="flex:1;min-width:180px" />
+        <button class="btn btn-sm" id="hist-cur-month">本月</button>
+        <button class="btn btn-sm" id="hist-reset">全部</button>
       </div>
-      <div class="mobile-list">${mobileCards}</div>
+      <div id="hist-list"></div>
     </div>
 
     <div class="section-title">各運動種類歷史統計 & 跑步整場最佳成績</div>
@@ -1132,11 +1454,36 @@ function renderSportTab() {
     </div>
   `;
   bindChartTips(el);
+  renderHistoryList();
+
+  el.querySelector("#hist-year")?.addEventListener("change", e => { HIST_YEAR = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
+  el.querySelector("#hist-month")?.addEventListener("change", e => { HIST_MONTH = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
+  el.querySelector("#hist-q")?.addEventListener("input", e => { HIST_QUERY = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
+  el.querySelector("#hist-cur-month")?.addEventListener("click", () => {
+    HIST_YEAR = CUR_YEAR;
+    HIST_MONTH = CUR_MONTH;
+    HIST_QUERY = "";
+    HIST_PAGE = 1;
+    el.querySelector("#hist-year").value = CUR_YEAR;
+    el.querySelector("#hist-month").value = CUR_MONTH;
+    el.querySelector("#hist-q").value = "";
+    renderHistoryList();
+  });
+  el.querySelector("#hist-reset")?.addEventListener("click", () => {
+    HIST_YEAR = "";
+    HIST_MONTH = "";
+    HIST_QUERY = "";
+    HIST_PAGE = 1;
+    el.querySelector("#hist-year").value = "";
+    el.querySelector("#hist-month").value = "";
+    el.querySelector("#hist-q").value = "";
+    renderHistoryList();
+  });
 }
 
 function renderHealthTab() {
   const g = DATA.garmin;
-  const el = document.getElementById("tab-health");
+  const el = document.getElementById("sec-health");
   const sl30 = g.sleep.summary_30d;
   const thisM = g.sleep.this_month;
   const prevM = g.sleep.prev_month;
@@ -1263,82 +1610,217 @@ function renderHealthTab() {
   bindChartTips(el);
 }
 
-function renderComboTab() {
-  const g = DATA.garmin;
-  const dw = DATA.strava.daily_30 || {};
-  const el = document.getElementById("tab-combo");
+let CAL_MONTH = null;
+let CAL_SELECTED_DATE = null;
 
-  const combined = g.days_30.map(d => {
-    const w = dw[d.date] || { hours: 0, km: 0, count: 0, suffer: 0 };
-    return { ...d, workout_h: w.hours, workout_km: w.km, workout_cnt: w.count, suffer: w.suffer };
-  });
+function buildMonthOptions() {
+  const s = DATA.strava || {};
+  const gc = (DATA.completeness && DATA.completeness.garmin) || {};
+  const candidates = [s.earliest_date, gc.earliest_date, s.latest_date, gc.latest_date].filter(Boolean).sort();
+  const minYm = candidates.length ? candidates[0].slice(0, 7) : new Date().toISOString().slice(0, 7);
+  const maxYm = candidates.length ? candidates[candidates.length - 1].slice(0, 7) : minYm;
+  const out = [];
+  let [y, m] = minYm.split("-").map(Number);
+  const [ey, em] = maxYm.split("-").map(Number);
+  while (y < ey || (y === ey && m <= em)) {
+    out.push(`${y}-${String(m).padStart(2, "0")}`);
+    m += 1;
+    if (m === 13) { m = 1; y += 1; }
+  }
+  return out.reverse();
+}
 
-  const rowsHtml = [...combined].reverse().slice(0, 14).map(d => `
-    <tr>
-      <td>${esc(d.date)}</td>
-      <td class="num">${d.workout_cnt > 0 ? `<span class="badge badge-strava">${d.workout_km} km / ${d.workout_h} hr</span>` : "休息日"}</td>
-      <td class="num">${d.sleep_h !== null ? `${d.sleep_h} hr (${d.sleep_score ?? "—"})` : "—"}</td>
-      <td class="num">${d.hrv !== null ? `${d.hrv} ms` : "—"}</td>
-      <td class="num">${d.resting_hr !== null ? `${d.resting_hr} bpm` : "—"}</td>
-      <td class="num">${d.bb_high !== null ? `${d.bb_low}–${d.bb_high}` : "—"}</td>
-    </tr>`).join("");
+function renderCalendarSection() {
+  const el = document.getElementById("sec-calendar");
+  const actsByDate = (DATA.strava && DATA.strava.calendar_by_date) || {};
+  const healthByDate = (DATA.garmin && DATA.garmin.calendar_health) || {};
+  const months = buildMonthOptions();
+  if (!CAL_MONTH || !months.includes(CAL_MONTH)) {
+    CAL_MONTH = months[0] || new Date().toISOString().slice(0, 7);
+  }
+  if (!CAL_SELECTED_DATE || !CAL_SELECTED_DATE.startsWith(CAL_MONTH)) {
+    const monthDates = Object.keys(actsByDate).filter(d => d.startsWith(CAL_MONTH)).sort();
+    const healthDates = Object.keys(healthByDate).filter(d => d.startsWith(CAL_MONTH)).sort();
+    CAL_SELECTED_DATE = monthDates.length ? monthDates[monthDates.length - 1]
+      : (healthDates.length ? healthDates[healthDates.length - 1] : `${CAL_MONTH}-01`);
+  }
 
-  const mobileCombo = [...combined].reverse().slice(0, 14).map(d => `
-    <div class="act-card">
-      <div class="act-card-top">
-        <strong>${esc(d.date)}</strong>
-        ${d.workout_cnt > 0 ? `<span class="badge badge-strava">Strava ${d.workout_km} km / ${d.workout_h} hr</span>` : `<span class="badge">休息日</span>`}
-      </div>
-      <div class="act-card-metrics">
-        <div>睡眠<strong>${d.sleep_h !== null ? d.sleep_h + " hr" : "—"}</strong></div>
-        <div>HRV<strong>${d.hrv !== null ? d.hrv + " ms" : "—"}</strong></div>
-        <div>靜止心率<strong>${d.resting_hr !== null ? d.resting_hr + " bpm" : "—"}</strong></div>
-      </div>
-    </div>`).join("");
+  const [yr, mo] = CAL_MONTH.split("-").map(Number);
+  const firstDay = new Date(yr, mo - 1, 1);
+  const daysInMonth = new Date(yr, mo, 0).getDate();
+  const startOffset = (firstDay.getDay() + 6) % 7; // Monday = 0
+  const todayIso = new Date().toISOString().slice(0, 10);
+
+  // Monthly Strava + Garmin summary
+  let mActs = 0, mSec = 0, mKm = 0, mElev = 0;
+  const mSleep = [], mHrv = [], mRhr = [], mSteps = [];
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dIso = `${CAL_MONTH}-${String(d).padStart(2, "0")}`;
+    const list = actsByDate[dIso] || [];
+    list.forEach(a => {
+      mActs += 1;
+      mSec += Number(a.moving_seconds || 0);
+      mKm += Number(a.distance_km || 0);
+      mElev += Number(a.elevation_gain_m || 0);
+    });
+    const h = healthByDate[dIso];
+    if (h) {
+      if (h.sl_h !== undefined) mSleep.push(h.sl_h);
+      if (h.hrv !== undefined) mHrv.push(h.hrv);
+      if (h.rhr !== undefined) mRhr.push(h.rhr);
+      if (h.steps !== undefined) mSteps.push(h.steps);
+    }
+  }
+  const avg = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length) : null;
+  const mSleepAvg = avg(mSleep), mHrvAvg = avg(mHrv), mRhrAvg = avg(mRhr), mStepsAvg = avg(mSteps);
+
+  const monthOpts = months.map(ym => `<option value="${ym}" ${ym === CAL_MONTH ? "selected" : ""}>${ym.replace("-", " 年 ")} 月</option>`).join("");
+  const curIdx = months.indexOf(CAL_MONTH);
+
+  const dowHeaders = ["一", "二", "三", "四", "五", "六", "日"].map(w => `<div class="cal-dow">週${w}</div>`).join("");
+  let cellsHtml = "";
+  for (let i = 0; i < startOffset; i++) {
+    cellsHtml += `<div class="cal-cell empty"></div>`;
+  }
+  for (let d = 1; d <= daysInMonth; d++) {
+    const dIso = `${CAL_MONTH}-${String(d).padStart(2, "0")}`;
+    const list = actsByDate[dIso] || [];
+    const h = healthByDate[dIso] || null;
+    const isSel = dIso === CAL_SELECTED_DATE;
+    const isToday = dIso === todayIso;
+
+    const pills = list.slice(0, 2).map(a =>
+      `<div class="cal-w-pill" style="background:${sportColor(a.type)}" title="${esc(a.name)}">${a.distance_km > 0 ? `${a.distance_km}k` : esc(a.type)}</div>`
+    ).join("") + (list.length > 2 ? `<div class="cal-w-pill" style="background:#475569">+${list.length - 2}</div>` : "");
+
+    const hBadges = h ? [
+      h.sl_h !== undefined ? `<span style="color:#a5b4fc">${h.sl_h.toFixed(1)}h</span>` : "",
+      h.hrv !== undefined ? `<span style="color:#34d399">${h.hrv}ms</span>` : "",
+      h.rhr !== undefined && h.hrv === undefined ? `<span style="color:#fb7185">${h.rhr}♥</span>` : "",
+    ].filter(Boolean).join(" ") : "";
+
+    const dots = [
+      ...list.slice(0, 3).map(a => `<span class="cal-dot" style="background:${sportColor(a.type)}"></span>`),
+      h && h.sl_h !== undefined ? `<span class="cal-dot" style="background:#818cf8"></span>` : "",
+      h && h.hrv !== undefined ? `<span class="cal-dot" style="background:#10b981"></span>` : "",
+    ].join("");
+
+    cellsHtml += `
+      <div class="cal-cell ${isSel ? "selected" : ""} ${isToday ? "today" : ""}" data-date="${dIso}">
+        <div class="cal-day-head"><span class="cal-day-num">${d}</span></div>
+        ${pills}
+        <div class="cal-h-row">${hBadges}</div>
+        <div class="cal-dots">${dots}</div>
+      </div>`;
+  }
+
+  // Selected day detail panel
+  const selActs = actsByDate[CAL_SELECTED_DATE] || [];
+  const selHealth = healthByDate[CAL_SELECTED_DATE] || null;
+  const selObj = new Date(CAL_SELECTED_DATE + "T00:00:00");
+  const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+  const selTitle = `${CAL_SELECTED_DATE}（週${weekdays[selObj.getDay()]}）`;
+
+  const selActsHtml = selActs.length
+    ? selActs.map(a => `
+        <div class="act-card" style="margin-bottom:8px">
+          <div class="act-card-top">
+            <span class="badge badge-strava">${esc(a.type)}</span>
+            <span style="font-size:0.78rem;color:var(--muted)">${esc((a.start_date_local || "").slice(11, 16))}</span>
+          </div>
+          <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
+          <div class="act-card-metrics">
+            <div>距離<strong>${a.distance_km} km</strong></div>
+            <div>時間<strong>${esc(a.moving_time)}</strong></div>
+            <div>爬升<strong>${a.elevation_gain_m} m</strong></div>
+            <div>均心<strong>${a.avg_hr ? Math.round(a.avg_hr) + " bpm" : "—"}</strong></div>
+            <div>均功<strong>${a.avg_watts ? Math.round(a.avg_watts) + " W" : "—"}</strong></div>
+            <div>均速<strong>${a.avg_speed_kmh ? a.avg_speed_kmh + " km/h" : "—"}</strong></div>
+          </div>
+        </div>`).join("")
+    : `<div class="empty-note">當日無 Strava 運動紀錄（休息日）</div>`;
+
+  const selHealthHtml = selHealth ? `
+    <div class="health-chips">
+      <div class="health-chip">睡眠時長<strong>${selHealth.sl_h !== undefined ? `${selHealth.sl_h} hr` : "—"}</strong></div>
+      <div class="health-chip">睡眠分數<strong>${selHealth.sl_sc !== undefined ? `${selHealth.sl_sc} 分` : "—"}</strong></div>
+      <div class="health-chip">夜間 HRV<strong>${selHealth.hrv !== undefined ? `${selHealth.hrv} ms` : "—"}</strong></div>
+      <div class="health-chip">Body Battery<strong>${selHealth.bb_h !== undefined ? `${selHealth.bb_l}–${selHealth.bb_h}` : "—"}</strong></div>
+      <div class="health-chip">靜止心率<strong>${selHealth.rhr !== undefined ? `${selHealth.rhr} bpm` : "—"}</strong></div>
+      <div class="health-chip">平均壓力<strong>${selHealth.st !== undefined ? selHealth.st : "—"}</strong></div>
+      <div class="health-chip">步數<strong>${selHealth.steps !== undefined ? selHealth.steps.toLocaleString() : "—"}</strong></div>
+      <div class="health-chip">飲水<strong>${selHealth.hyd !== undefined ? `${selHealth.hyd} ml` : "—"}</strong></div>
+      <div class="health-chip">體重 / VO2<strong>${selHealth.wt !== undefined ? `${selHealth.wt} kg` : "—"} / ${selHealth.vo2 !== undefined ? selHealth.vo2 : "—"}</strong></div>
+    </div>` : `<div class="empty-note">當日無 Garmin 健康紀錄</div>`;
 
   el.innerHTML = `
-    <div class="section-title">訓練負荷 vs 恢復趨勢（近 30 天）<span class="section-sub">Strava 每日騎行/訓練時數 vs Garmin 睡眠與 HRV</span></div>
-    <div class="grid-2">
-      <div class="card">
-        <div class="kpi-label">Strava 每日訓練時數（近 30 天）</div>
-        ${renderBarChart("chart-combo-w", combined, {
-          valueKey: "workout_h", labelKey: "label", color: "var(--strava)", unit: "小時",
-          tipFormatter: d => `${d.date}：${d.workout_h} 小時｜${d.workout_km} km（${d.workout_cnt} 次）｜HRV ${d.hrv ?? "無"}`
-        })}
-      </div>
-      <div class="card">
-        <div class="kpi-label">Garmin HRV（ms）與睡眠（小時×10 縮放對照）</div>
-        ${renderLineChart("chart-combo-r", combined.map(d => ({
-          ...d,
-          sleep_x10: d.sleep_h !== null ? Math.round(d.sleep_h * 10) : null
-        })), [
-          { key: "hrv", label: "HRV(ms)", color: "#10b981" },
-          { key: "sleep_x10", label: "睡眠(hr×10)", color: "#818cf8" }
-        ], "")}
-      </div>
-    </div>
-
-    <div class="section-title">近 14 天逐日對照表</div>
+    <div class="section-title">訓練日曆（Garmin 健康 ＋ Strava 運動）<span class="section-sub">點選任意日期查看當日運動與恢復詳情</span></div>
     <div class="card">
-      <div class="desktop-table table-wrap">
-        <table>
-          <thead><tr><th>日期</th><th class="num">Strava 訓練</th><th class="num">Garmin 睡眠(分數)</th><th class="num">HRV</th><th class="num">靜止心率</th><th class="num">Body Battery</th></tr></thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
+      <div class="cal-toolbar">
+        <div class="cal-nav">
+          <button class="btn btn-sm" id="cal-prev" ${curIdx >= months.length - 1 ? "disabled" : ""}>◀</button>
+          <select class="input-ctl" id="cal-month-sel" style="min-height:34px;padding:4px 8px">${monthOpts}</select>
+          <button class="btn btn-sm" id="cal-next" ${curIdx <= 0 ? "disabled" : ""}>▶</button>
+          <button class="btn btn-sm" id="cal-latest">最新</button>
+        </div>
+        <div style="display:flex;gap:10px;font-size:0.74rem;color:var(--muted)">
+          <span><span class="cal-dot" style="background:var(--strava)"></span> 騎乘</span>
+          <span><span class="cal-dot" style="background:var(--green)"></span> 跑步/HRV</span>
+          <span><span class="cal-dot" style="background:#818cf8"></span> 睡眠</span>
+        </div>
       </div>
-      <div class="mobile-list">${mobileCombo}</div>
+
+      <div class="cal-summary">
+        <span><strong style="color:var(--strava)">Strava 本月</strong>：${mActs} 次 ｜ ${(mSec / 3600).toFixed(1)} 小時 ｜ ${mKm.toFixed(1)} km ｜ 爬升 ${Math.round(mElev).toLocaleString()} m</span>
+        <span><strong style="color:var(--garmin)">Garmin 月均</strong>：睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} ｜ HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} ｜ 靜止心率 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} ｜ 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"}</span>
+      </div>
+
+      <div class="cal-grid">${dowHeaders}${cellsHtml}</div>
+
+      <div class="cal-detail" id="cal-detail">
+        <div style="font-weight:700;font-size:0.95rem;margin-bottom:10px">📅 ${esc(selTitle)}</div>
+        <div class="grid-2">
+          <div>
+            <div class="kpi-label">Strava 運動紀錄</div>
+            ${selActsHtml}
+          </div>
+          <div>
+            <div class="kpi-label">Garmin 健康與恢復</div>
+            ${selHealthHtml}
+          </div>
+        </div>
+      </div>
     </div>
   `;
-  bindChartTips(el);
+
+  el.querySelector("#cal-prev")?.addEventListener("click", () => {
+    if (curIdx < months.length - 1) { CAL_MONTH = months[curIdx + 1]; renderCalendarSection(); }
+  });
+  el.querySelector("#cal-next")?.addEventListener("click", () => {
+    if (curIdx > 0) { CAL_MONTH = months[curIdx - 1]; renderCalendarSection(); }
+  });
+  el.querySelector("#cal-latest")?.addEventListener("click", () => {
+    CAL_MONTH = months[0];
+    CAL_SELECTED_DATE = null;
+    renderCalendarSection();
+  });
+  el.querySelector("#cal-month-sel")?.addEventListener("change", e => {
+    CAL_MONTH = e.target.value;
+    renderCalendarSection();
+  });
+  el.querySelectorAll(".cal-cell[data-date]").forEach(cell => {
+    cell.addEventListener("click", () => {
+      CAL_SELECTED_DATE = cell.dataset.date;
+      renderCalendarSection();
+    });
+  });
 }
 
 let SERVER_LIVE = false;
-let REMOTE_COMPARE = null;
 let SYNC_BUSY = false;
 let SYNC_LOG = "";
 let AUTO_SYNC = null;
 let _POLL_TIMER = null;
-let _LAST_FETCHED_SESSION = 0;
 
 function fmtSec(sec) {
   const s = Math.max(0, Number(sec || 0));
@@ -1368,14 +1850,14 @@ function scheduleAutoPoll() {
               const pj = await pr.json();
               if (pj.payload) {
                 Object.assign(DATA, pj.payload);
-                renderAllTabs();
+                renderAllSections();
                 scheduleAutoPoll();
                 return;
               }
             }
           }
         }
-        renderSyncTab();
+        renderSyncSection();
       }
     } catch (_) {}
     scheduleAutoPoll();
@@ -1385,7 +1867,7 @@ function scheduleAutoPoll() {
 function setSyncBusy(busy, msg) {
   SYNC_BUSY = busy;
   if (msg !== undefined) SYNC_LOG = msg;
-  renderSyncTab();
+  renderSyncSection();
 }
 
 async function detectServerMode() {
@@ -1400,18 +1882,18 @@ async function detectServerMode() {
   } catch (_) {
     SERVER_LIVE = false;
   }
-  renderSyncTab();
+  renderSyncSection();
   scheduleAutoPoll();
   return SERVER_LIVE;
 }
 
 async function runSyncApi(endpoint, body, label) {
   if (!SERVER_LIVE) {
-    SYNC_LOG = "目前為靜態 HTML 檢視模式，無法直接從瀏覽器呼叫 Python。\n請執行：python D:\\garmin-personal-mcp-zh\\dashboard\\serve.py（或雙擊 啟動儀錶板.bat）後從 http://127.0.0.1:8765 開啟。";
-    renderSyncTab();
+    SYNC_LOG = "目前為靜態檢視模式；請雙擊 dashboard/啟動儀錶板.bat 或執行 python dashboard/serve.py 後開啟網頁即可一鍵同步。";
+    renderSyncSection();
     return;
   }
-  setSyncBusy(true, `正在執行「${label}」...（請稍候，遵守 API 頻率限制）`);
+  setSyncBusy(true, `正在執行「${label}」...`);
   try {
     const resp = await fetch(endpoint, {
       method: "POST",
@@ -1423,15 +1905,12 @@ async function runSyncApi(endpoint, body, label) {
       setSyncBusy(false, `失敗：${res.error || resp.statusText}`);
       return;
     }
-    if (endpoint === "/api/compare_remote") {
-      REMOTE_COMPARE = res.remote;
-    }
     if (res.auto_sync) {
       AUTO_SYNC = res.auto_sync;
     }
     if (res.payload) {
       Object.assign(DATA, res.payload);
-      renderAllTabs();
+      renderAllSections();
     } else if (res.completeness) {
       DATA.completeness = res.completeness;
     }
@@ -1442,37 +1921,39 @@ async function runSyncApi(endpoint, body, label) {
   }
 }
 
-function renderSyncTab() {
-  const el = document.getElementById("tab-sync");
+function renderSyncSection() {
+  const el = document.getElementById("sec-sync");
   const comp = DATA.completeness || {};
   const sc = comp.strava || {};
   const gc = comp.garmin || {};
   const rl = sc.rate_limit || {};
-  const osc = sc.official_stats_compare || {};
   const as = AUTO_SYNC || { state: "idle", phase: "待命中", logs: [] };
   const isBusy = Boolean(SYNC_BUSY || as.state === "running");
   const disabledAttr = isBusy ? "disabled" : "";
-  const allComplete = (sc.details_missing === 0) && sc.full_history_synced && ((gc.total_error_chunks || 0) === 0);
+  const allComplete = (sc.details_missing === 0) && sc.full_history_synced && ((gc.total_error_chunks || 0) === 0) && ((gc.daily_details_missing || 0) === 0);
 
   let statusBadge = allComplete
     ? `<span class="badge badge-green">本機資料完整</span>`
     : `<span class="badge badge-amber">尚缺 ${sc.details_missing ?? 0} 筆 Strava 詳情</span>`;
   if (as.state === "running") {
-    statusBadge = `<span class="badge badge-strava">同步執行中</span>`;
+    statusBadge = `<span class="badge badge-strava">同步中</span>`;
   } else if (as.state === "waiting_window") {
-    statusBadge = `<span class="badge badge-amber">排程等待重置（${fmtSec(as.wait_seconds_remaining)}）</span>`;
+    statusBadge = `<span class="badge badge-amber">排程倒數（${fmtSec(as.wait_seconds_remaining)}）</span>`;
   } else if (as.state === "completed") {
-    statusBadge = `<span class="badge badge-green">全部補齊完成</span>`;
+    statusBadge = `<span class="badge badge-green">全部同步完成</span>`;
   } else if (as.state === "error") {
     statusBadge = `<span class="badge" style="background:rgba(244,63,94,0.2);color:#fb7185">錯誤</span>`;
   }
 
   const gCats = gc.categories || [];
-  const catMap = Object.fromEntries(gCats.map(c => [c.endpoint, c]));
-  const g30Summary = ["sleep_summaries", "hrv_summaries", "steps"]
-    .map(k => catMap[k] ? `${catMap[k].label.replace("紀錄","").replace("夜間均值","")} ${catMap[k].recent_30_valid}/30` : null)
-    .filter(Boolean)
-    .join(" · ");
+  const garminRows = gCats.map(c => `
+    <tr>
+      <td>${esc(c.label)}</td>
+      <td class="num">${c.valid_days}${c.span_days ? ` / ${c.span_days}` : ""}</td>
+      <td class="num">${c.recent_30_valid !== null ? `${c.recent_30_valid}/30` : "—"}</td>
+      <td>${esc(c.latest || "—")}</td>
+      <td class="num">${c.error_chunks > 0 ? `<span style="color:var(--rose)">${c.error_chunks}</span>` : "0"}</td>
+    </tr>`).join("");
 
   const missingPreview = (sc.missing_details_preview || []).slice(0, 10);
   const missingListHtml = missingPreview.length
@@ -1483,133 +1964,69 @@ function renderSyncTab() {
          </div>`).join("")
     : `<div class="kpi-foot" style="color:var(--green)">所有已同步活動皆已有 detail.json</div>`;
 
-  const garminRows = gCats.map(c => `
-    <tr>
-      <td>${esc(c.label)}</td>
-      <td class="num">${c.valid_days}${c.span_days ? ` / ${c.span_days}` : ""}</td>
-      <td class="num">${c.recent_30_valid !== null ? `${c.recent_30_valid}/30` : "—"}</td>
-      <td>${esc(c.latest || "—")}</td>
-      <td class="num">${c.error_chunks > 0 ? `<span style="color:var(--rose)">${c.error_chunks}</span>` : "0"}</td>
-    </tr>`).join("");
-
   const logLines = (as.active || (as.logs && as.logs.length)) ? as.logs.slice(-4).join("\n") : "";
   const combinedLog = [SYNC_LOG, logLines].filter(Boolean).join("\n");
 
   el.innerHTML = `
-    <div class="section-title">資料同步與完整度<span class="section-sub">更新時間：${esc(comp.checked_at || DATA.generated_at)}</span></div>
-
-    <div class="card" style="margin-bottom:14px;border-color:${SERVER_LIVE ? "rgba(16,185,129,0.4)" : "rgba(245,158,11,0.4)"}">
+    <div class="section-title">資料完整度<span class="section-sub">更新時間：${esc(comp.checked_at || DATA.generated_at)}</span></div>
+    <div class="card">
       <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
         <div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
             <span class="badge ${SERVER_LIVE ? "badge-green" : "badge-amber"}">${SERVER_LIVE ? "互動模式" : "靜態檢視"}</span>
             ${statusBadge}
           </div>
-          <div class="kpi-foot" style="margin-top:4px">
-            ${SERVER_LIVE
-              ? (as.active
-                  ? `${esc(as.phase)}（本階段已補 ${as.fetched_this_session || 0} 筆${as.next_run_at ? ` · 下次 ${esc(as.next_run_at)}` : ""}）`
-                  : "點擊「一鍵自動同步」將更新 Garmin 與 Strava；若超出免費 API 單輪安全額度，會自動啟動排程分批補齊。")
-              : "若要在網頁一鍵同步，請雙擊 dashboard/啟動儀錶板.bat 或執行 python dashboard/serve.py。"}
+          <div class="kpi-foot">
+            Strava：<strong>${sc.details_cached ?? 0}/${sc.cached_activities ?? 0}</strong> 詳情（${sc.details_pct ?? 0}%）· 額度 15分 <strong>${rl.read_15m_remaining ?? "—"}/${rl.read_15m_limit ?? 100}</strong> · 今日 <strong>${rl.read_day_remaining ?? "—"}/${rl.read_day_limit ?? 1000}</strong><br>
+            Garmin：<strong>${gc.earliest_date || "—"} ~ ${gc.latest_date || "—"}</strong>（${gc.total_chunk_files ?? 0} 檔 · ${gc.total_error_chunks ?? 0} 錯誤）
           </div>
         </div>
         ${SERVER_LIVE ? `
-          <div class="ctl-row" style="margin:0">
+          <div>
             ${as.active
-              ? `<button class="btn" id="btn-auto-stop" style="border-color:rgba(244,63,94,0.5);color:#fb7185">暫停排程</button>`
-              : `<button class="btn btn-indigo" id="btn-smart-sync" ${disabledAttr}>一鍵自動同步</button>`}
-            <button class="btn btn-sm" id="btn-compare-remote" ${disabledAttr}>遠端比對</button>
+              ? `<button class="btn" id="btn-auto-stop" style="border-color:rgba(244,63,94,0.5);color:#fb7185">暫停</button>`
+              : `<button class="btn btn-indigo" id="btn-smart-sync" ${disabledAttr}>同步</button>`}
           </div>` : ""}
       </div>
+      <div class="prog-track" style="margin-top:10px"><div class="prog-fill" style="width:${sc.details_pct ?? 0}%;background:${sc.details_pct === 100 ? "var(--green)" : "var(--strava)"}"></div></div>
       ${combinedLog ? `<div class="sync-log">${esc(combinedLog)}</div>` : ""}
+
+      <details style="margin-top:10px">
+        <summary style="cursor:pointer;font-weight:600;font-size:0.82rem;color:var(--muted)">展開完整度明細（Garmin ${gCats.length} 類 / Strava 尚缺清單）</summary>
+        <div style="margin-top:10px">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>類別</th><th class="num">有紀錄天數</th><th class="num">近30天</th><th>最新日期</th><th class="num">錯誤</th></tr></thead>
+              <tbody>${garminRows}</tbody>
+            </table>
+          </div>
+          <div class="kpi-label" style="margin-top:12px">尚缺 Strava detail.json 預覽（前 ${missingPreview.length} 筆，共缺 ${sc.details_missing ?? 0} 筆）</div>
+          ${missingListHtml}
+        </div>
+      </details>
     </div>
-
-    ${REMOTE_COMPARE ? `
-      <div class="card" style="margin-bottom:14px">
-        <div class="kpi-label">遠端即時比對（${esc(REMOTE_COMPARE.checked_at)}）</div>
-        <div class="kpi-foot" style="color:var(--text);font-size:0.86rem">
-          Strava：${REMOTE_COMPARE.strava_remote?.ok
-            ? (REMOTE_COMPARE.strava_remote.new_activities_missing_locally > 0
-                ? `<span style="color:var(--amber)">遠端有 ${REMOTE_COMPARE.strava_remote.new_activities_missing_locally} 筆新活動尚未同步</span>`
-                : `<span style="color:var(--green)">已與遠端最新活動一致</span>`)
-            : `<span style="color:var(--rose)">${esc(REMOTE_COMPARE.strava_remote?.error || "錯誤")}</span>`}
-          <br>
-          Garmin：${REMOTE_COMPARE.garmin_remote?.ok
-            ? (REMOTE_COMPARE.garmin_remote.in_sync
-                ? `<span style="color:var(--green)">近 5 天健康數據已與遠端一致</span>`
-                : `<span style="color:var(--amber)">${esc((REMOTE_COMPARE.garmin_remote.unsynced_notices || []).join("；"))}</span>`)
-            : `<span style="color:var(--rose)">${esc(REMOTE_COMPARE.garmin_remote?.error || "錯誤")}</span>`}
-        </div>
-      </div>` : ""}
-
-    <div class="grid-2">
-      <div class="card">
-        <div class="kpi-label">Strava 運動完整度</div>
-        <div class="kpi-val" style="color:var(--strava)">${sc.details_pct ?? 0}<span class="kpi-unit">% 詳情已同步</span></div>
-        <div class="prog-track"><div class="prog-fill" style="width:${sc.details_pct ?? 0}%;background:${sc.details_pct === 100 ? "var(--green)" : "var(--strava)"}"></div></div>
-        <div class="kpi-foot">
-          活動清單：<strong>${sc.cached_activities ?? 0}</strong> 筆（${esc(sc.earliest_date || "—")} ~ ${esc(sc.latest_date || "—")}）<br>
-          詳情快取：<strong>${sc.details_cached ?? 0} / ${sc.cached_activities ?? 0}</strong> 筆（尚缺 ${sc.details_missing ?? 0} 筆）<br>
-          官方核心統計：${osc.official_core_total ?? "—"} 筆 ｜ API 額度：15分剩 <strong>${rl.read_15m_remaining ?? "—"}/${rl.read_15m_limit ?? 100}</strong> · 今日剩 <strong>${rl.read_day_remaining ?? "—"}/${rl.read_day_limit ?? 1000}</strong>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="kpi-label">Garmin 健康完整度</div>
-        <div class="kpi-val" style="color:var(--garmin)">${gc.span_days ?? 0}<span class="kpi-unit">天涵蓋期間</span></div>
-        <div class="kpi-foot" style="margin-top:10px">
-          日期範圍：${esc(gc.earliest_date || "—")} ~ ${esc(gc.latest_date || "—")}<br>
-          近 30 天：${esc(g30Summary || "尚無資料")}<br>
-          本機區塊：<strong>${gc.total_chunk_files ?? 0}</strong> 檔 ｜ 錯誤區塊：<strong style="color:${(gc.total_error_chunks || 0) > 0 ? "var(--rose)" : "var(--green)"}">${gc.total_error_chunks ?? 0}</strong> 個
-        </div>
-      </div>
-    </div>
-
-    <details class="card" style="margin-top:12px">
-      <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;color:var(--muted)">查看詳細分類天數與尚缺 Strava 詳情清單</summary>
-      <div style="margin-top:12px">
-        <div class="kpi-label">Garmin 各類別健康紀錄</div>
-        <div class="table-wrap">
-          <table>
-            <thead><tr><th>類別</th><th class="num">有紀錄天數</th><th class="num">近30天</th><th>最新日期</th><th class="num">錯誤</th></tr></thead>
-            <tbody>${garminRows}</tbody>
-          </table>
-        </div>
-        <div class="kpi-label" style="margin-top:14px">尚缺 detail.json 預覽（前 ${missingPreview.length} 筆，共缺 ${sc.details_missing ?? 0} 筆）</div>
-        ${missingListHtml}
-      </div>
-    </details>
   `;
 
-  el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "一鍵自動同步"));
-  el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停自動排程"));
-  el.querySelector("#btn-compare-remote")?.addEventListener("click", () => runSyncApi("/api/compare_remote", {}, "遠端比對"));
+  el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "同步"));
+  el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停"));
 }
 
-function renderAllTabs() {
+function renderAllSections() {
   const ath = DATA.strava.athlete || {};
   const athName = [ath.lastname, ath.firstname].filter(Boolean).join("") || "Athlete";
   const gc = (DATA.completeness && DATA.completeness.garmin) || {};
   const gSpan = gc.earliest_date ? `${gc.earliest_date} ~ ${gc.latest_date}` : "尚無";
   document.getElementById("meta-line").textContent =
     `${athName} ｜ 產生時間：${DATA.generated_at} ｜ Strava ${DATA.strava.total_activities} 筆 ＋ Garmin 健康（${gSpan}）`;
+  renderCalendarSection();
   renderSportTab();
   renderHealthTab();
-  renderComboTab();
-  renderSyncTab();
+  renderSyncSection();
 }
 
 // Init
-renderAllTabs();
+renderAllSections();
 detectServerMode();
-
-document.querySelectorAll(".tab-btn").forEach(btn => {
-  btn.addEventListener("click", () => {
-    const t = btn.dataset.tab;
-    document.querySelectorAll(".tab-btn").forEach(b => b.classList.toggle("active", b === btn));
-    document.querySelectorAll(".panel").forEach(p => p.classList.toggle("active", p.id === `tab-${t}`));
-  });
-});
 </script>
 </body>
 </html>
