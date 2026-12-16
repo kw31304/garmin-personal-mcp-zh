@@ -579,6 +579,15 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     transition: all 0.15s ease;
   }
   .nav-pill:hover { color: var(--text); border-color: rgba(255,255,255,0.22); }
+  .nav-sync-btn {
+    appearance: none;
+    cursor: pointer;
+    background: rgba(129, 140, 248, 0.22);
+    border-color: rgba(129, 140, 248, 0.48);
+    color: #a5b4fc;
+  }
+  .nav-sync-btn:hover { background: rgba(129, 140, 248, 0.34); color: #e0e7ff; border-color: #818cf8; }
+  section[id^="sec-"] { scroll-margin-top: 92px; }
 
   /* Training Calendar */
   .cal-toolbar {
@@ -1035,6 +1044,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         <a class="nav-pill" href="#sec-sport">運動統計</a>
         <a class="nav-pill" href="#sec-health">健康趨勢</a>
         <a class="nav-pill" href="#sec-sync">資料完整度</a>
+        <button class="nav-pill nav-sync-btn" id="hdr-sync-btn" type="button">同步</button>
       </nav>
     </div>
   </header>
@@ -2009,6 +2019,19 @@ function renderSyncSection() {
 
   el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "同步"));
   el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停"));
+  updateHeaderSyncBtn();
+}
+
+function updateHeaderSyncBtn() {
+  const hb = document.getElementById("hdr-sync-btn");
+  if (!hb) return;
+  if (SYNC_BUSY || (AUTO_SYNC && AUTO_SYNC.state === "running")) {
+    hb.textContent = "同步中…";
+  } else if (AUTO_SYNC && AUTO_SYNC.state === "waiting_window") {
+    hb.textContent = "排程中";
+  } else {
+    hb.textContent = "同步";
+  }
 }
 
 function renderAllSections() {
@@ -2025,6 +2048,12 @@ function renderAllSections() {
 }
 
 // Init
+document.getElementById("hdr-sync-btn")?.addEventListener("click", () => {
+  document.getElementById("sec-sync")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  if (!SYNC_BUSY && !(AUTO_SYNC && AUTO_SYNC.active)) {
+    runSyncApi("/api/sync/smart", {}, "同步");
+  }
+});
 renderAllSections();
 detectServerMode();
 </script>
