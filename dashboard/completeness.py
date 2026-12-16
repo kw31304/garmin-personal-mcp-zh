@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from garmin_personal_mcp.config import read_json
-from garmin_personal_mcp.garmin_client import get_garmin_client, retry
+from garmin_personal_mcp.garmin_client import collect_active_garmin_dates, get_garmin_client, retry
 from garmin_personal_mcp.strava_client import StravaClient, StravaRateLimiter, slim_strava_activity
 
 
@@ -34,7 +34,17 @@ def audit_garmin_raw(data_dir: Path, today: date) -> dict[str, Any]:
         ("stress", "每日壓力明細", "daily"),
         ("weight", "體重與體脂", "sparse"),
         ("vo2_max", "VO2 Max", "sparse"),
+        ("hydration", "飲水與補水紀錄", "sparse"),
+        ("wellness_activity_summaries", "健康活動摘要", "sparse"),
+        ("effective_weight_goals", "體重目標", "sparse"),
         ("fitness_age", "體能年齡", "snapshot"),
+        ("heart_rate_zones", "心率區間設定", "snapshot"),
+        ("user_profile_settings", "個人設定檔", "snapshot"),
+        ("activity_types", "運動類型代碼表", "snapshot"),
+        ("daily_sleep", "逐晚睡眠時間軸明細", "detail"),
+        ("daily_hrv", "夜間 5 分鐘 HRV 曲線", "detail"),
+        ("daily_spo2", "全天 SpO2 血氧明細", "detail"),
+        ("daily_heart_rate", "全天心率時間軸明細", "detail"),
     ]
 
     dates_map: dict[str, set[str]] = {k: set() for k, _, _ in endpoints_meta}
@@ -107,6 +117,21 @@ def audit_garmin_raw(data_dir: Path, today: date) -> dict[str, Any]:
                 cs, _ = _parse_chunk_dates(p.name)
                 if cs:
                     dates_map[ep].add(cs)
+            elif ep == "hydration" and isinstance(payload, list):
+                for r in payload:
+                    if r.get("calendarDate") and r.get("valueInML") is not None:
+                        dates_map[ep].add(r["calendarDate"])
+            elif ep == "wellness_activity_summaries" and isinstance(payload, list):
+                for r in payload:
+                    d = (r.get("startTimeLocal") or r.get("calendarDate") or "")[:10]
+                    if d:
+                        dates_map[ep].add(d)
+            elif ep in ("heart_rate_zones", "user_profile_settings", "activity_types"):
+                dates_map[ep].add(today.isoformat())
+            elif ep in ("daily_sleep", "daily_hrv", "daily_spo2", "daily_heart_rate"):
+                cs, _ = _parse_chunk_dates(p.name)
+                if cs and payload:
+                    dates_map[ep].add(cs)
 
     all_daily_dates: set[str] = set()
     for ep, _, kind in endpoints_meta:
@@ -145,6 +170,14 @@ def audit_garmin_raw(data_dir: Path, today: date) -> dict[str, Any]:
             "error_chunks": err_count_by_ep.get(ep, 0),
         })
 
+    active_detail_map = collect_active_garmin_dates(raw_dir)
+    daily_details_missing = sum(
+        1
+        for ep, d_list in active_detail_map.items()
+        for d_iso in d_list
+        if not (raw_dir / ep / f"{d_iso}.json").is_file()
+    )
+
     return {
         "data_dir": str(data_dir / "garmin"),
         "earliest_date": earliest,
@@ -152,6 +185,7 @@ def audit_garmin_raw(data_dir: Path, today: date) -> dict[str, Any]:
         "span_days": span_days,
         "total_chunk_files": sum(file_counts.values()),
         "total_error_chunks": len(error_chunks),
+        "daily_details_missing": daily_details_missing,
         "error_chunks": error_chunks[:20],
         "categories": categories,
     }

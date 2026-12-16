@@ -19,7 +19,7 @@ for _p in (str(_DASH_DIR), str(_SRC_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from auto_sync import AutoBackfillManager
+from auto_sync import AutoBackfillManager, smart_sync
 from completeness import audit_garmin_raw, compare_with_remote, compute_completeness
 from garmin_personal_mcp.config import get_data_dir, load_dotenv, write_json
 from garmin_personal_mcp.garmin_client import (
@@ -63,7 +63,11 @@ def _repair_garmin_errors(data_dir: Path) -> dict[str, Any]:
             still_error += 1
         time.sleep(0.8)
 
-    recent_res = tool_garmin_sync_health({"days": 14, "output_dir": str(data_dir)})
+    recent_res = tool_garmin_sync_health({
+        "days": 14,
+        "output_dir": str(data_dir),
+        "daily_detail_budget": 40,
+    })
     return {
         "repaired_chunks": repaired,
         "still_error": still_error,
@@ -162,6 +166,27 @@ def make_handler(
                     "auto_sync": mgr.status(),
                     "message": "已送出停止指令，排程將於當前單筆完成後暫停。",
                 })
+                return
+
+            if path == "/api/sync/smart":
+                try:
+                    res = smart_sync(
+                        data_dir=data_dir,
+                        mgr=mgr,
+                        sync_lock=_SYNC_LOCK,
+                        on_repair_garmin=lambda: _repair_garmin_errors(data_dir),
+                        on_rebuild=lambda: generate_dashboard(output_path=html_path, data_dir=data_dir),
+                    )
+                    payload = build_dashboard_payload(data_dir=data_dir)
+                    self._send_json(200, {
+                        "ok": True,
+                        "mode": res["mode"],
+                        "auto_sync": res.get("auto_sync", mgr.status()),
+                        "payload": payload,
+                        "message": res["message"],
+                    })
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
             with _SYNC_LOCK:

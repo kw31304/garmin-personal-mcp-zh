@@ -688,6 +688,26 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     font-size: 0.78em;
     color: var(--strava);
   }
+  a.fit-link {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 5px;
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: #38bdf8;
+    border: 1px solid rgba(56, 189, 248, 0.38);
+    background: rgba(56, 189, 248, 0.08);
+    text-decoration: none;
+    white-space: nowrap;
+    vertical-align: middle;
+    transition: all 0.15s ease;
+  }
+  a.fit-link:hover {
+    background: rgba(56, 189, 248, 0.22);
+    border-color: #38bdf8;
+    color: #e0f2fe;
+  }
   .act-card-metrics {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -851,6 +871,13 @@ function actLink(a, label) {
   return `<a class="act-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
 }
 
+function fitLink(a) {
+  if (!a) return "";
+  const href = a.export_original_url || (a.activity_id ? `https://www.strava.com/activities/${a.activity_id}/export_original` : "");
+  if (!href) return "";
+  return `<a class="fit-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="從 Strava 下載原始 .fit 檔（需於瀏覽器登入 Strava）">.fit ↓</a>`;
+}
+
 // Reusable responsive SVG Bar Chart
 function renderBarChart(containerId, items, opts) {
   const { valueKey, labelKey, color, unit, tipFormatter } = opts;
@@ -980,17 +1007,17 @@ function renderSportTab() {
       <div class="card">
         <div class="kpi-label">單次最長距離（整場）</div>
         <div class="kpi-val" style="color:var(--strava)">${rh.longest_ride.distance_km}<span class="kpi-unit">km</span></div>
-        <div class="kpi-foot">${actLink(rh.longest_ride)}（${esc(rh.longest_ride.date)}，${esc(rh.longest_ride.moving_time)}）</div>
+        <div class="kpi-foot">${actLink(rh.longest_ride)}${fitLink(rh.longest_ride)}（${esc(rh.longest_ride.date)}，${esc(rh.longest_ride.moving_time)}）</div>
       </div>
       <div class="card">
         <div class="kpi-label">單次最大爬升（整場）</div>
         <div class="kpi-val" style="color:var(--amber)">${rh.biggest_climb.elevation_gain_m}<span class="kpi-unit">m</span></div>
-        <div class="kpi-foot">${actLink(rh.biggest_climb)}（${esc(rh.biggest_climb.date)}，${rh.biggest_climb.distance_km} km）</div>
+        <div class="kpi-foot">${actLink(rh.biggest_climb)}${fitLink(rh.biggest_climb)}（${esc(rh.biggest_climb.date)}，${rh.biggest_climb.distance_km} km）</div>
       </div>
       <div class="card">
         <div class="kpi-label">100 公里級最快整場（95–108 km）</div>
         <div class="kpi-val">${rh.fastest_100k ? esc(rh.fastest_100k.moving_time) : '<span style="color:var(--muted)">尚無資料</span>'}</div>
-        <div class="kpi-foot">${rh.fastest_100k ? `${actLink(rh.fastest_100k)}（${esc(rh.fastest_100k.date)}，${rh.fastest_100k.distance_km} km / ${rh.fastest_100k.avg_speed_kmh} km/h）` : "尚無符合距離區間之騎乘"}</div>
+        <div class="kpi-foot">${rh.fastest_100k ? `${actLink(rh.fastest_100k)}${fitLink(rh.fastest_100k)}（${esc(rh.fastest_100k.date)}，${rh.fastest_100k.distance_km} km / ${rh.fastest_100k.avg_speed_kmh} km/h）` : "尚無符合距離區間之騎乘"}</div>
       </div>
     </div>` : `<div class="card empty-note">尚無資料</div>`;
 
@@ -998,7 +1025,7 @@ function renderSportTab() {
     <div class="card">
       <div class="kpi-label">${esc(p.label)}（整場成績）</div>
       <div class="kpi-val">${p.best ? esc(p.best.moving_time) : '<span style="color:var(--muted);font-size:1rem">尚無資料</span>'}</div>
-      <div class="kpi-foot">${p.best ? `${actLink(p.best, p.best.date)} ｜ ${p.best.distance_km} km ｜ ${esc(p.best.avg_pace_per_km || "")}/km` : "未有該距離區間整場跑步紀錄"}</div>
+      <div class="kpi-foot">${p.best ? `${actLink(p.best, p.best.date)}${fitLink(p.best)} ｜ ${p.best.distance_km} km ｜ ${esc(p.best.avg_pace_per_km || "")}/km` : "未有該距離區間整場跑步紀錄"}</div>
     </div>`).join("");
 
   const share = s.sport_share_90d;
@@ -1013,7 +1040,7 @@ function renderSportTab() {
     <tr>
       <td>${esc(a.date)}</td>
       <td><span class="badge badge-strava">${esc(a.type)}</span></td>
-      <td>${actLink(a)}</td>
+      <td>${actLink(a)}${fitLink(a)}</td>
       <td class="num">${a.distance_km} km</td>
       <td class="num">${esc(a.moving_time)}</td>
       <td class="num">${a.elevation_gain_m} m</td>
@@ -1027,7 +1054,7 @@ function renderSportTab() {
         <span class="badge badge-strava">${esc(a.type)}</span>
         <span style="font-size:0.78rem;color:var(--muted)">${esc(a.date)}</span>
       </div>
-      <div class="act-card-name">${actLink(a)}</div>
+      <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
       <div class="act-card-metrics">
         <div>距離<strong>${a.distance_km} km</strong></div>
         <div>時間<strong>${esc(a.moving_time)}</strong></div>
@@ -1045,7 +1072,7 @@ function renderSportTab() {
       <td class="num">${r.hours} hr</td>
       <td class="num">${r.km.toLocaleString()} km</td>
       <td class="num">${r.elevation_m.toLocaleString()} m</td>
-      <td class="num">${actLink(r.longest_dist, `${r.longest_dist.distance_km} km`)}</td>
+      <td class="num">${actLink(r.longest_dist, `${r.longest_dist.distance_km} km`)}${fitLink(r.longest_dist)}</td>
     </tr>`).join("");
 
   el.innerHTML = `
@@ -1422,238 +1449,141 @@ function renderSyncTab() {
   const gc = comp.garmin || {};
   const rl = sc.rate_limit || {};
   const osc = sc.official_stats_compare || {};
-  const autoRunningNow = Boolean(AUTO_SYNC && AUTO_SYNC.state === "running");
-  const disabledAttr = (SYNC_BUSY || autoRunningNow) ? "disabled" : "";
-
   const as = AUTO_SYNC || { state: "idle", phase: "待命中", logs: [] };
-  const autoBadge = as.state === "running"
-    ? `<span class="badge badge-strava">排程執行中</span>`
-    : as.state === "waiting_window"
-      ? `<span class="badge badge-amber">等待額度重置（倒數 ${fmtSec(as.wait_seconds_remaining)}）</span>`
-      : as.state === "completed"
-        ? `<span class="badge badge-green">全部補齊完成</span>`
-        : as.state === "stopped"
-          ? `<span class="badge">已暫停</span>`
-          : as.state === "error"
-            ? `<span class="badge" style="background:rgba(244,63,94,0.2);color:#fb7185">錯誤</span>`
-            : `<span class="badge">待命中</span>`;
+  const isBusy = Boolean(SYNC_BUSY || as.state === "running");
+  const disabledAttr = isBusy ? "disabled" : "";
+  const allComplete = (sc.details_missing === 0) && sc.full_history_synced && ((gc.total_error_chunks || 0) === 0);
 
-  const autoCard = SERVER_LIVE ? `
-    <div class="card" style="margin-bottom:14px;border-color:rgba(129,140,248,0.4)">
-      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px">
-        <div>
-          <div class="kpi-label" style="margin-bottom:4px">智慧自動補齊排程（跨 15 分鐘視窗自動續抓至 100%）</div>
-          <div style="font-size:0.9rem">${autoBadge} <strong>${esc(as.phase || "")}</strong> ｜ 本階段已補抓 <strong>${as.fetched_this_session || 0}</strong> 筆</div>
-          ${as.next_run_at && as.state === "waiting_window" ? `<div class="kpi-foot">下次自動續抓時間：${esc(as.next_run_at)}</div>` : ""}
-        </div>
-        <div class="ctl-row" style="margin:0">
-          ${as.active
-            ? `<button class="btn" id="btn-auto-stop" style="border-color:rgba(244,63,94,0.5);color:#fb7185">暫停自動排程</button>`
-            : `<button class="btn btn-indigo" id="btn-auto-start">啟動自動排程補齊全部</button>`}
-        </div>
-      </div>
-      ${(as.logs && as.logs.length) ? `<div class="sync-log">${esc(as.logs.slice(-6).join("\n"))}</div>` : ""}
-    </div>` : "";
-
-  const modeBanner = SERVER_LIVE
-    ? `<div class="status-banner" style="border-color:rgba(16,185,129,0.45)">
-         <div><span class="badge badge-green">本機互動伺服器連線中</span> 可直接比對 Garmin / Strava 遠端並一鍵手動補齊本機資料。</div>
-         <div class="ctl-row" style="margin:0">
-           <button class="btn btn-indigo" id="btn-compare-remote" ${disabledAttr}>立即與遠端 API 比對</button>
-           <button class="btn btn-sm" id="btn-rebuild-html" ${disabledAttr}>重新計算本機</button>
-         </div>
-       </div>`
-    : `<div class="status-banner" style="border-color:rgba(245,158,11,0.45)">
-         <div><span class="badge badge-amber">靜態離線檢視模式</span> 本頁僅顯示本機快照；若要在網頁上直接按按鈕補齊資料，請執行 <code>python dashboard/serve.py</code>（或雙擊 <code>dashboard/啟動儀錶板.bat</code>）。</div>
-       </div>`;
-
-  let remoteHtml = "";
-  if (REMOTE_COMPARE) {
-    const sr = REMOTE_COMPARE.strava_remote || {};
-    const gr = REMOTE_COMPARE.garmin_remote || {};
-    remoteHtml = `
-      <div class="grid-2" style="margin-bottom:14px">
-        <div class="card">
-          <div class="kpi-label">Strava 遠端即時比對（${esc(REMOTE_COMPARE.checked_at)}）</div>
-          ${sr.ok ? `
-            <div style="font-size:0.9rem">
-              本機活動：<strong>${sr.local_total}</strong> 筆 ｜ 遠端官方核心統計：<strong>${sr.official_core_total}</strong> 筆<br>
-              最新遠端活動：${sr.remote_latest ? `${actLink(sr.remote_latest)}（${esc(sr.remote_latest.date)}）` : "無"}<br>
-              <span style="color:${sr.new_activities_missing_locally > 0 ? "var(--amber)" : "var(--green)"}">
-                ${sr.new_activities_missing_locally > 0 ? `發現 ${sr.new_activities_missing_locally} 筆遠端新活動尚未同步至本機！` : "活動清單已與 Strava 遠端最新狀態一致"}
-              </span>
-            </div>` : `<div class="empty-note">Strava 比對錯誤：${esc(sr.error)}</div>`}
-        </div>
-        <div class="card">
-          <div class="kpi-label">Garmin 遠端即時比對（近 5 天 ${esc(gr.checked_range || "")}）</div>
-          ${gr.ok ? `
-            <div style="font-size:0.9rem">
-              遠端最新：睡眠 ${esc(gr.remote_latest?.sleep || "無")} ｜ 步數 ${esc(gr.remote_latest?.steps || "無")} ｜ HRV ${esc(gr.remote_latest?.hrv || "無")}<br>
-              本機最新：睡眠 ${esc(gr.local_latest?.sleep || "無")} ｜ 步數 ${esc(gr.local_latest?.steps || "無")} ｜ HRV ${esc(gr.local_latest?.hrv || "無")}<br>
-              <span style="color:${gr.in_sync ? "var(--green)" : "var(--amber)"}">
-                ${gr.in_sync ? "近 5 天健康數據已與 Garmin 遠端一致" : esc((gr.unsynced_notices || []).join("；"))}
-              </span>
-            </div>` : `<div class="empty-note">Garmin 比對錯誤：${esc(gr.error)}</div>`}
-        </div>
-      </div>`;
+  let statusBadge = allComplete
+    ? `<span class="badge badge-green">本機資料完整</span>`
+    : `<span class="badge badge-amber">尚缺 ${sc.details_missing ?? 0} 筆 Strava 詳情</span>`;
+  if (as.state === "running") {
+    statusBadge = `<span class="badge badge-strava">同步執行中</span>`;
+  } else if (as.state === "waiting_window") {
+    statusBadge = `<span class="badge badge-amber">排程等待重置（${fmtSec(as.wait_seconds_remaining)}）</span>`;
+  } else if (as.state === "completed") {
+    statusBadge = `<span class="badge badge-green">全部補齊完成</span>`;
+  } else if (as.state === "error") {
+    statusBadge = `<span class="badge" style="background:rgba(244,63,94,0.2);color:#fb7185">錯誤</span>`;
   }
 
-  const missingPreview = sc.missing_details_preview || [];
-  const missingDesktop = missingPreview.map(a => `
-    <tr>
-      <td>${esc(a.date)}</td>
-      <td><span class="badge badge-strava">${esc(a.type)}</span></td>
-      <td>${actLink(a)}</td>
-      <td class="num">${a.distance_km} km</td>
-      <td class="num"><button class="btn btn-strava btn-sm btn-fetch-one" data-id="${esc(a.activity_id)}" ${disabledAttr}>補抓此筆</button></td>
-    </tr>`).join("");
-  const missingMobile = missingPreview.map(a => `
-    <div class="act-card">
-      <div class="act-card-top">
-        <span class="badge badge-strava">${esc(a.type)}</span>
-        <span style="font-size:0.78rem;color:var(--muted)">${esc(a.date)}</span>
-      </div>
-      <div class="act-card-name">${actLink(a)}（${a.distance_km} km）</div>
-      <button class="btn btn-strava btn-sm btn-fetch-one" data-id="${esc(a.activity_id)}" ${disabledAttr}>補抓此筆 detail.json</button>
-    </div>`).join("");
-
   const gCats = gc.categories || [];
-  const garminDesktop = gCats.map(c => `
+  const catMap = Object.fromEntries(gCats.map(c => [c.endpoint, c]));
+  const g30Summary = ["sleep_summaries", "hrv_summaries", "steps"]
+    .map(k => catMap[k] ? `${catMap[k].label.replace("紀錄","").replace("夜間均值","")} ${catMap[k].recent_30_valid}/30` : null)
+    .filter(Boolean)
+    .join(" · ");
+
+  const missingPreview = (sc.missing_details_preview || []).slice(0, 10);
+  const missingListHtml = missingPreview.length
+    ? missingPreview.map(a =>
+        `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:0.82rem">
+           <span>${esc(a.date)} <span class="badge badge-strava">${esc(a.type)}</span> ${actLink(a)}${fitLink(a)}</span>
+           <span style="color:var(--muted);white-space:nowrap">${a.distance_km} km</span>
+         </div>`).join("")
+    : `<div class="kpi-foot" style="color:var(--green)">所有已同步活動皆已有 detail.json</div>`;
+
+  const garminRows = gCats.map(c => `
     <tr>
       <td>${esc(c.label)}</td>
       <td class="num">${c.valid_days}${c.span_days ? ` / ${c.span_days}` : ""}</td>
-      <td class="num">${c.pct_span !== null ? `${c.pct_span}%` : "—"}</td>
-      <td class="num">${c.recent_30_valid !== null ? `${c.recent_30_valid}/30 (${c.pct_30d}%)` : "—"}</td>
-      <td>${esc(c.earliest || "—")} ~ ${esc(c.latest || "—")}</td>
-      <td class="num">${c.error_chunks > 0 ? `<span style="color:var(--rose)">${c.error_chunks} 錯</span>` : `<span style="color:var(--green)">0</span>`}</td>
+      <td class="num">${c.recent_30_valid !== null ? `${c.recent_30_valid}/30` : "—"}</td>
+      <td>${esc(c.latest || "—")}</td>
+      <td class="num">${c.error_chunks > 0 ? `<span style="color:var(--rose)">${c.error_chunks}</span>` : "0"}</td>
     </tr>`).join("");
-  const garminMobile = gCats.map(c => `
-    <div class="act-card">
-      <div class="act-card-top">
-        <strong>${esc(c.label)}</strong>
-        ${c.error_chunks > 0 ? `<span class="badge" style="background:rgba(244,63,94,0.2);color:#fb7185">${c.error_chunks} 錯誤區塊</span>` : `<span class="badge badge-green">無錯誤</span>`}
-      </div>
-      <div class="act-card-metrics">
-        <div>總天數<strong>${c.valid_days}${c.pct_span !== null ? ` (${c.pct_span}%)` : ""}</strong></div>
-        <div>近30天<strong>${c.recent_30_valid !== null ? `${c.recent_30_valid}/30` : "—"}</strong></div>
-        <div>最新日期<strong>${esc(c.latest || "—")}</strong></div>
-      </div>
-      ${c.recent_30_missing && c.recent_30_missing.length ? `<div class="kpi-foot">近 30 天無紀錄日：${esc(c.recent_30_missing.join(", "))}</div>` : ""}
-    </div>`).join("");
 
-  const defaultGarminStart = gc.latest_date || "2023-06-22";
+  const logLines = (as.active || (as.logs && as.logs.length)) ? as.logs.slice(-4).join("\n") : "";
+  const combinedLog = [SYNC_LOG, logLines].filter(Boolean).join("\n");
 
   el.innerHTML = `
-    <div class="section-title">本機與遠端資料完整度比對<span class="section-sub">快照計算時間：${esc(comp.checked_at || DATA.generated_at)}</span></div>
-    ${modeBanner}
-    ${autoCard}
-    ${SYNC_LOG ? `<div class="sync-log">${esc(SYNC_LOG)}</div>` : ""}
-    ${remoteHtml}
+    <div class="section-title">資料同步與完整度<span class="section-sub">更新時間：${esc(comp.checked_at || DATA.generated_at)}</span></div>
 
-    <div class="section-title">Strava 本機完整度與手動補齊<span class="section-sub">${esc(sc.data_dir || "")}</span></div>
-    <div class="grid-kpi">
-      <div class="card">
-        <div class="kpi-label">活動清單索引（activities_index）</div>
-        <div class="kpi-val" style="color:var(--strava)">${sc.cached_activities ?? 0}<span class="kpi-unit">筆</span></div>
-        <div class="kpi-foot">${sc.full_history_synced ? "✅ 已完整回溯歷史" : "⚠️ 尚未完整回溯"} ｜ ${esc(sc.earliest_date || "—")} ~ ${esc(sc.latest_date || "—")}</div>
+    <div class="card" style="margin-bottom:14px;border-color:${SERVER_LIVE ? "rgba(16,185,129,0.4)" : "rgba(245,158,11,0.4)"}">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+        <div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+            <span class="badge ${SERVER_LIVE ? "badge-green" : "badge-amber"}">${SERVER_LIVE ? "互動模式" : "靜態檢視"}</span>
+            ${statusBadge}
+          </div>
+          <div class="kpi-foot" style="margin-top:4px">
+            ${SERVER_LIVE
+              ? (as.active
+                  ? `${esc(as.phase)}（本階段已補 ${as.fetched_this_session || 0} 筆${as.next_run_at ? ` · 下次 ${esc(as.next_run_at)}` : ""}）`
+                  : "點擊「一鍵自動同步」將更新 Garmin 與 Strava；若超出免費 API 單輪安全額度，會自動啟動排程分批補齊。")
+              : "若要在網頁一鍵同步，請雙擊 dashboard/啟動儀錶板.bat 或執行 python dashboard/serve.py。"}
+          </div>
+        </div>
+        ${SERVER_LIVE ? `
+          <div class="ctl-row" style="margin:0">
+            ${as.active
+              ? `<button class="btn" id="btn-auto-stop" style="border-color:rgba(244,63,94,0.5);color:#fb7185">暫停排程</button>`
+              : `<button class="btn btn-indigo" id="btn-smart-sync" ${disabledAttr}>一鍵自動同步</button>`}
+            <button class="btn btn-sm" id="btn-compare-remote" ${disabledAttr}>遠端比對</button>
+          </div>` : ""}
       </div>
+      ${combinedLog ? `<div class="sync-log">${esc(combinedLog)}</div>` : ""}
+    </div>
+
+    ${REMOTE_COMPARE ? `
+      <div class="card" style="margin-bottom:14px">
+        <div class="kpi-label">遠端即時比對（${esc(REMOTE_COMPARE.checked_at)}）</div>
+        <div class="kpi-foot" style="color:var(--text);font-size:0.86rem">
+          Strava：${REMOTE_COMPARE.strava_remote?.ok
+            ? (REMOTE_COMPARE.strava_remote.new_activities_missing_locally > 0
+                ? `<span style="color:var(--amber)">遠端有 ${REMOTE_COMPARE.strava_remote.new_activities_missing_locally} 筆新活動尚未同步</span>`
+                : `<span style="color:var(--green)">已與遠端最新活動一致</span>`)
+            : `<span style="color:var(--rose)">${esc(REMOTE_COMPARE.strava_remote?.error || "錯誤")}</span>`}
+          <br>
+          Garmin：${REMOTE_COMPARE.garmin_remote?.ok
+            ? (REMOTE_COMPARE.garmin_remote.in_sync
+                ? `<span style="color:var(--green)">近 5 天健康數據已與遠端一致</span>`
+                : `<span style="color:var(--amber)">${esc((REMOTE_COMPARE.garmin_remote.unsynced_notices || []).join("；"))}</span>`)
+            : `<span style="color:var(--rose)">${esc(REMOTE_COMPARE.garmin_remote?.error || "錯誤")}</span>`}
+        </div>
+      </div>` : ""}
+
+    <div class="grid-2">
       <div class="card">
-        <div class="kpi-label">官方 stats vs 本機比對</div>
-        <div class="kpi-val">${osc.official_core_total ?? "—"}<span class="kpi-unit">vs ${sc.cached_activities ?? 0}</span></div>
-        <div class="kpi-foot">Ride ${osc.official_ride ?? "—"} vs ${osc.local_ride_only ?? 0}（含虛擬騎乘 ${osc.local_ride_all ?? 0}）｜ Run ${osc.official_run ?? "—"} vs ${osc.local_run ?? 0}</div>
+        <div class="kpi-label">Strava 運動完整度</div>
+        <div class="kpi-val" style="color:var(--strava)">${sc.details_pct ?? 0}<span class="kpi-unit">% 詳情已同步</span></div>
+        <div class="prog-track"><div class="prog-fill" style="width:${sc.details_pct ?? 0}%;background:${sc.details_pct === 100 ? "var(--green)" : "var(--strava)"}"></div></div>
+        <div class="kpi-foot">
+          活動清單：<strong>${sc.cached_activities ?? 0}</strong> 筆（${esc(sc.earliest_date || "—")} ~ ${esc(sc.latest_date || "—")}）<br>
+          詳情快取：<strong>${sc.details_cached ?? 0} / ${sc.cached_activities ?? 0}</strong> 筆（尚缺 ${sc.details_missing ?? 0} 筆）<br>
+          官方核心統計：${osc.official_core_total ?? "—"} 筆 ｜ API 額度：15分剩 <strong>${rl.read_15m_remaining ?? "—"}/${rl.read_15m_limit ?? 100}</strong> · 今日剩 <strong>${rl.read_day_remaining ?? "—"}/${rl.read_day_limit ?? 1000}</strong>
+        </div>
       </div>
+
       <div class="card">
-        <div class="kpi-label">活動詳情（detail.json）完整度</div>
-        <div class="kpi-val" style="color:var(--indigo)">${sc.details_pct ?? 0}<span class="kpi-unit">%</span></div>
-        <div class="prog-track"><div class="prog-fill" style="width:${sc.details_pct ?? 0}%;background:var(--strava)"></div></div>
-        <div class="kpi-foot">已下載 ${sc.details_cached ?? 0} 筆 ／ 尚缺 ${sc.details_missing ?? 0} 筆</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Strava 免費 API 額度</div>
-        <div class="kpi-val" style="color:var(--green)">${rl.read_15m_remaining ?? "—"}<span class="kpi-unit">/ ${rl.read_15m_limit ?? 100}</span></div>
-        <div class="kpi-foot">15 分鐘已用 ${rl.read_15m_used ?? 0} ｜ 今日剩餘 ${rl.read_day_remaining ?? "—"} / ${rl.read_day_limit ?? 1000}</div>
+        <div class="kpi-label">Garmin 健康完整度</div>
+        <div class="kpi-val" style="color:var(--garmin)">${gc.span_days ?? 0}<span class="kpi-unit">天涵蓋期間</span></div>
+        <div class="kpi-foot" style="margin-top:10px">
+          日期範圍：${esc(gc.earliest_date || "—")} ~ ${esc(gc.latest_date || "—")}<br>
+          近 30 天：${esc(g30Summary || "尚無資料")}<br>
+          本機區塊：<strong>${gc.total_chunk_files ?? 0}</strong> 檔 ｜ 錯誤區塊：<strong style="color:${(gc.total_error_chunks || 0) > 0 ? "var(--rose)" : "var(--green)"}">${gc.total_error_chunks ?? 0}</strong> 個
+        </div>
       </div>
     </div>
 
-    <div class="card" style="margin-top:12px">
-      <div class="kpi-label">Strava 手動補齊控制（受 15 分鐘 100 次免費讀取上限保護）</div>
-      <div class="ctl-row">
-        <button class="btn btn-strava" id="btn-strava-index" ${disabledAttr}>補齊最新 Strava 活動（增量）</button>
-        <button class="btn" id="btn-strava-backfill" ${disabledAttr}>完整重掃活動清單</button>
-        <select class="input-ctl" id="sel-detail-budget" ${disabledAttr}>
-          <option value="20">補抓 20 筆 detail.json</option>
-          <option value="50">補抓 50 筆 detail.json</option>
-          <option value="80" selected>補抓 80 筆 detail.json（建議上限）</option>
-        </select>
-        <button class="btn btn-strava" id="btn-strava-details" ${disabledAttr}>開始補抓詳情</button>
-      </div>
-      ${missingPreview.length ? `
-        <div class="kpi-label" style="margin-top:14px">尚缺 detail.json 的最新活動（顯示前 ${missingPreview.length} 筆，共缺 ${sc.details_missing} 筆）</div>
-        <div class="desktop-table table-wrap">
+    <details class="card" style="margin-top:12px">
+      <summary style="cursor:pointer;font-weight:600;font-size:0.88rem;color:var(--muted)">查看詳細分類天數與尚缺 Strava 詳情清單</summary>
+      <div style="margin-top:12px">
+        <div class="kpi-label">Garmin 各類別健康紀錄</div>
+        <div class="table-wrap">
           <table>
-            <thead><tr><th>日期</th><th>種類</th><th>活動名稱</th><th class="num">距離</th><th class="num">操作</th></tr></thead>
-            <tbody>${missingDesktop}</tbody>
+            <thead><tr><th>類別</th><th class="num">有紀錄天數</th><th class="num">近30天</th><th>最新日期</th><th class="num">錯誤</th></tr></thead>
+            <tbody>${garminRows}</tbody>
           </table>
         </div>
-        <div class="mobile-list">${missingMobile}</div>` : `<div class="kpi-foot" style="color:var(--green);margin-top:12px">🎉 所有已同步的 Strava 活動均已有 detail.json！</div>`}
-    </div>
-
-    <div class="section-title">Garmin 健康數據本機完整度與手動補齊<span class="section-sub">${esc(gc.data_dir || "")}</span></div>
-    <div class="grid-kpi">
-      <div class="card">
-        <div class="kpi-label">Garmin 涵蓋期間</div>
-        <div class="kpi-val" style="color:var(--garmin)">${gc.span_days ?? 0}<span class="kpi-unit">天</span></div>
-        <div class="kpi-foot">${esc(gc.earliest_date || "—")} ~ ${esc(gc.latest_date || "—")}</div>
+        <div class="kpi-label" style="margin-top:14px">尚缺 detail.json 預覽（前 ${missingPreview.length} 筆，共缺 ${sc.details_missing ?? 0} 筆）</div>
+        ${missingListHtml}
       </div>
-      <div class="card">
-        <div class="kpi-label">本機 Raw 區塊檔數</div>
-        <div class="kpi-val">${gc.total_chunk_files ?? 0}<span class="kpi-unit">檔</span></div>
-        <div class="kpi-foot">涵蓋睡眠、HRV、Body Battery、步數、壓力、VO2 Max、體重</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">錯誤／待修復區塊</div>
-        <div class="kpi-val" style="color:${(gc.total_error_chunks || 0) > 0 ? "var(--rose)" : "var(--green)"}">${gc.total_error_chunks ?? 0}<span class="kpi-unit">個</span></div>
-        <div class="kpi-foot">${(gc.total_error_chunks || 0) > 0 ? "建議點擊下方「重抓錯誤／缺漏區塊」" : "所有已抓區塊皆無錯誤"}</div>
-      </div>
-    </div>
-
-    <div class="card" style="margin-top:12px">
-      <div class="kpi-label">Garmin 手動補齊控制</div>
-      <div class="ctl-row">
-        <button class="btn btn-garmin" id="btn-garmin-recent" ${disabledAttr}>快速補齊近 14 天健康數據</button>
-        <button class="btn" id="btn-garmin-repair" ${disabledAttr}>重抓錯誤／缺漏區塊</button>
-        <input class="input-ctl" type="date" id="inp-garmin-start" value="${esc(defaultGarminStart)}" ${disabledAttr} />
-        <button class="btn btn-garmin" id="btn-garmin-range" ${disabledAttr}>從指定日期補齊至今</button>
-      </div>
-      <div class="desktop-table table-wrap" style="margin-top:14px">
-        <table>
-          <thead><tr><th>健康類別</th><th class="num">有紀錄天數</th><th class="num">全區間佔比</th><th class="num">近 30 天</th><th>日期範圍</th><th class="num">錯誤區塊</th></tr></thead>
-          <tbody>${garminDesktop}</tbody>
-        </table>
-      </div>
-      <div class="mobile-list" style="margin-top:12px">${garminMobile}</div>
-    </div>
+    </details>
   `;
 
-  el.querySelector("#btn-auto-start")?.addEventListener("click", () => runSyncApi("/api/auto_sync/start", {}, "啟動智慧自動排程"));
-  el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停智慧自動排程"));
-  el.querySelector("#btn-compare-remote")?.addEventListener("click", () => runSyncApi("/api/compare_remote", {}, "遠端完整度比對"));
-  el.querySelector("#btn-rebuild-html")?.addEventListener("click", () => runSyncApi("/api/rebuild", {}, "重新整理本機完整度"));
-  el.querySelector("#btn-strava-index")?.addEventListener("click", () => runSyncApi("/api/sync/strava_index", { full_backfill: false }, "補齊最新 Strava 活動"));
-  el.querySelector("#btn-strava-backfill")?.addEventListener("click", () => runSyncApi("/api/sync/strava_index", { full_backfill: true }, "完整重掃 Strava 活動清單"));
-  el.querySelector("#btn-strava-details")?.addEventListener("click", () => {
-    const budget = Number(el.querySelector("#sel-detail-budget")?.value || 80);
-    runSyncApi("/api/sync/strava_details", { detail_budget: budget }, `補抓 ${budget} 筆 Strava detail.json`);
-  });
-  el.querySelectorAll(".btn-fetch-one").forEach(btn => {
-    btn.addEventListener("click", () => runSyncApi("/api/sync/strava_details", { activity_id: btn.dataset.id }, `補抓活動 ${btn.dataset.id} 詳情`));
-  });
-  el.querySelector("#btn-garmin-recent")?.addEventListener("click", () => runSyncApi("/api/sync/garmin", { mode: "recent", days: 14 }, "補齊近 14 天 Garmin 健康數據"));
-  el.querySelector("#btn-garmin-repair")?.addEventListener("click", () => runSyncApi("/api/sync/garmin", { mode: "repair" }, "重抓 Garmin 錯誤與缺漏區塊"));
-  el.querySelector("#btn-garmin-range")?.addEventListener("click", () => {
-    const startVal = el.querySelector("#inp-garmin-start")?.value || defaultGarminStart;
-    runSyncApi("/api/sync/garmin", { mode: "range", start: startVal }, `從 ${startVal} 補齊 Garmin 健康數據`);
-  });
+  el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "一鍵自動同步"));
+  el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停自動排程"));
+  el.querySelector("#btn-compare-remote")?.addEventListener("click", () => runSyncApi("/api/compare_remote", {}, "遠端比對"));
 }
 
 function renderAllTabs() {

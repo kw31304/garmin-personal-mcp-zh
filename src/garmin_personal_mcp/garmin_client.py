@@ -6,12 +6,13 @@ import re
 import statistics
 import time
 from datetime import date, timedelta
+from pathlib import Path
 from typing import Any
 
 from garmin_personal_api import GarminPersonalApiClient
 from garmin_personal_api.auth import PersonalApiAuthenticator
 
-from .config import chunks, get_data_dir, load_dotenv, parse_range, write_json
+from .config import chunks, get_data_dir, load_dotenv, parse_range, read_json, write_json
 
 _client: GarminPersonalApiClient | None = None
 
@@ -24,6 +25,22 @@ HEALTH_RANGE_ENDPOINTS: dict[str, tuple[str, int]] = {
     "hrv_summaries": ("get_daily_hrv_summaries", 28),
     "vo2_max": ("get_daily_vo2_max", 180),
     "weight": ("get_weight_measurements", 180),
+    "hydration": ("get_daily_hydration", 28),
+    "wellness_activity_summaries": ("get_wellness_activity_summaries", 28),
+    "effective_weight_goals": ("get_effective_weight_goals", 180),
+}
+
+SNAPSHOT_ENDPOINTS: dict[str, str] = {
+    "user_profile_settings": "get_user_profile_settings",
+    "heart_rate_zones": "get_heart_rate_zones",
+    "activity_types": "get_activity_types",
+}
+
+DAILY_DETAIL_ENDPOINTS: dict[str, str] = {
+    "daily_sleep": "get_daily_sleep",
+    "daily_hrv": "get_daily_hrv",
+    "daily_spo2": "get_daily_spo2",
+    "daily_heart_rate": "get_daily_heart_rate",
 }
 
 
@@ -254,8 +271,88 @@ def tool_garmin_health_metrics(args: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def collect_active_garmin_dates(raw_dir: Path) -> dict[str, list[str]]:
+    """Derive exact active dates per single-day detail endpoint from synced range chunks."""
+    sleep_dates: set[str] = set()
+    for p in (raw_dir / "sleep_summaries").glob("*.json") if (raw_dir / "sleep_summaries").is_dir() else []:
+        payload = read_json(p)
+        if isinstance(payload, list):
+            for r in payload:
+                if r.get("calendarDate") and r.get("sleepTimeSeconds"):
+                    sleep_dates.add(r["calendarDate"])
+
+    hrv_dates: set[str] = set()
+    for p in (raw_dir / "hrv_summaries").glob("*.json") if (raw_dir / "hrv_summaries").is_dir() else []:
+        payload = read_json(p)
+        if isinstance(payload, dict):
+            for r in payload.get("hrvSummaries", []):
+                if r.get("calendarDate") and (r.get("lastNightAvg") is not None or r.get("weeklyAvg") is not None):
+                    hrv_dates.add(r["calendarDate"])
+
+    stress_dates: set[str] = set()
+    for p in (raw_dir / "stress").glob("*.json") if (raw_dir / "stress").is_dir() else []:
+        payload = read_json(p)
+        if isinstance(payload, list):
+            for r in payload:
+                lvl = (r.get("values") or {}).get("overallStressLevel")
+                if r.get("calendarDate") and lvl is not None and lvl >= 0:
+                    stress_dates.add(r["calendarDate"])
+
+    hr_dates: set[str] = set()
+    for p in (raw_dir / "daily_summaries").glob("*.json") if (raw_dir / "daily_summaries").is_dir() else []:
+        payload = read_json(p)
+        if isinstance(payload, dict):
+            for r in payload.get("data", []):
+                if r.get("calendarDate") and (r.get("heartRate") or {}).get("restingValue") is not None:
+                    hr_dates.add(r["calendarDate"])
+
+    spo2_dates = sleep_dates | hrv_dates | stress_dates
+    return {
+        "daily_sleep": sorted(sleep_dates, reverse=True),
+        "daily_hrv": sorted(hrv_dates, reverse=True),
+        "daily_spo2": sorted(spo2_dates, reverse=True),
+        "daily_heart_rate": sorted(hr_dates, reverse=True),
+    }
+
+
+def sync_garmin_daily_details(
+    raw_dir: Path,
+    pause: float = 0.8,
+    budget: int | None = None,
+) -> dict[str, int]:
+    """Fetch per-day high-resolution Garmin details for active dates only (resumable)."""
+    c = get_garmin_client()
+    active_map = collect_active_garmin_dates(raw_dir)
+    refresh_cutoff = (date.today() - timedelta(days=1)).isoformat()
+
+    fetched = 0
+    skipped = 0
+    remaining = 0
+
+    for ep, method in DAILY_DETAIL_ENDPOINTS.items():
+        for d_iso in active_map.get(ep, []):
+            target = raw_dir / ep / f"{d_iso}.json"
+            if target.exists() and target.stat().st_size > 2 and d_iso < refresh_cutoff:
+                existing = read_json(target)
+                if not (isinstance(existing, dict) and "error" in existing):
+                    skipped += 1
+                    continue
+            if budget is not None and fetched >= budget:
+                remaining += 1
+                continue
+            try:
+                payload = retry(getattr(c, method), d_iso)
+            except Exception as exc:
+                payload = {"error": str(exc)[:300]}
+            write_json(target, payload)
+            fetched += 1
+            time.sleep(pause)
+
+    return {"fetched": fetched, "skipped": skipped, "remaining": remaining}
+
+
 def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
-    """Sync Garmin health history (resumable, skips completed historical chunks)."""
+    """Sync all Garmin health, wellness, profile, and targeted daily-detail data."""
     root = get_data_dir(args.get("output_dir"))
     raw_dir = root / "garmin" / "raw"
     pause = float(args.get("pause", 0.8))
@@ -277,8 +374,10 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
         for cs, ce in chunks(start, today, days):
             target = raw_dir / name / f"{cs.isoformat()}_{ce.isoformat()}.json"
             if target.exists() and target.stat().st_size > 2 and ce < refresh_cutoff:
-                skipped += 1
-                continue
+                existing = read_json(target)
+                if not (isinstance(existing, dict) and "error" in existing):
+                    skipped += 1
+                    continue
             try:
                 payload = retry(getattr(c, method), cs.isoformat(), ce.isoformat())
             except Exception as exc:
@@ -286,6 +385,16 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
             write_json(target, payload)
             fetched += 1
             time.sleep(pause)
+
+    # Profile / HR zones / activity types snapshots
+    for snap_name, method in SNAPSHOT_ENDPOINTS.items():
+        snap_target = raw_dir / snap_name / "latest.json"
+        try:
+            write_json(snap_target, retry(getattr(c, method)))
+            fetched += 1
+        except Exception as exc:
+            write_json(snap_target, {"error": str(exc)[:300]})
+        time.sleep(pause)
 
     # Latest fitness age snapshot (single-date endpoint)
     fa_target = raw_dir / "fitness_age" / f"{today.isoformat()}.json"
@@ -295,10 +404,19 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
     except Exception as exc:
         write_json(fa_target, {"error": str(exc)[:300]})
 
+    detail_res = {"fetched": 0, "skipped": 0, "remaining": 0}
+    if args.get("include_daily_details", True):
+        budget_arg = args.get("daily_detail_budget")
+        budget = int(budget_arg) if budget_arg is not None else None
+        detail_res = sync_garmin_daily_details(raw_dir, pause=pause, budget=budget)
+
     return {
         "source": "garmin_health",
         "output_dir": str(root / "garmin"),
         "range": {"start": start.isoformat(), "end": today.isoformat()},
         "health_chunks_fetched": fetched,
         "health_chunks_skipped_cached": skipped,
+        "daily_details_fetched": detail_res["fetched"],
+        "daily_details_skipped_cached": detail_res["skipped"],
+        "daily_details_remaining": detail_res["remaining"],
     }

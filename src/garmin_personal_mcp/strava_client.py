@@ -168,6 +168,7 @@ def slim_strava_activity(a: dict[str, Any]) -> dict[str, Any]:
     return {
         "activity_id": str(aid) if aid is not None else None,
         "url": f"https://www.strava.com/activities/{aid}" if aid is not None else None,
+        "export_original_url": f"https://www.strava.com/activities/{aid}/export_original" if aid is not None else None,
         "date": (a.get("start_date_local") or a.get("start_date") or "")[:10],
         "start_date_local": a.get("start_date_local"),
         "name": a.get("name"),

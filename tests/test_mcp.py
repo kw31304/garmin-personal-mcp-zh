@@ -108,6 +108,7 @@ class StravaClientCacheTests(unittest.TestCase):
                 self.assertEqual(mock_get.call_count, 1)
                 slim = strava_client.slim_strava_activity(acts[0])
                 self.assertEqual(slim["url"], f"https://www.strava.com/activities/{slim['activity_id']}")
+                self.assertEqual(slim["export_original_url"], f"https://www.strava.com/activities/{slim['activity_id']}/export_original")
 
                 # Second call within TTL hits local cache with 0 API calls
                 acts2, meta2 = sc.sync_activity_index()
@@ -278,6 +279,71 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                 self.assertEqual(st["fetched_this_session"], 1)
                 self.assertGreaterEqual(len(rebuilt), 1)
                 self.assertTrue((root / "strava" / "activities" / "2" / "detail.json").is_file())
+
+    def test_smart_sync_immediate_vs_auto_scheduled(self):
+        import sys
+        import threading
+        import time
+
+        dash_dir = Path(__file__).resolve().parents[1] / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import auto_sync
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            acts = {
+                str(i): {
+                    "id": i,
+                    "name": f"R{i}",
+                    "sport_type": "Ride",
+                    "distance": 10000,
+                    "moving_time": 1800,
+                    "start_date_local": f"2026-12-0{i}T08:00:00Z",
+                }
+                for i in range(1, 5)
+            }
+            config.write_json(
+                root / "strava" / "activities_index.json",
+                {"activities": acts, "full_history_synced": True, "last_synced_at": time.time()},
+            )
+            # 3 missing details, batch_cap=2 -> exceeds safe_now (2) -> auto-starts scheduler
+            config.write_json(root / "strava" / "activities" / "1" / "detail.json", {"id": 1})
+
+            def fake_get_detail(self_sc, aid, force_refresh=False):
+                config.write_json(self_sc.data_dir / "activities" / str(aid) / "detail.json", {"id": int(aid)})
+                return {"id": int(aid)}, False
+
+            lock = threading.Lock()
+            mgr = auto_sync.AutoBackfillManager(data_dir=root, sync_lock=lock, batch_cap=2)
+            with (
+                patch.object(strava_client.StravaClient, "sync_activity_index", return_value=(list(acts.values()), {"api_calls": 0})),
+                patch.object(strava_client.StravaClient, "get_activity_detail", fake_get_detail),
+            ):
+                res = auto_sync.smart_sync(
+                    data_dir=root,
+                    mgr=mgr,
+                    sync_lock=lock,
+                    on_repair_garmin=lambda: {"repaired_chunks": 0},
+                    on_rebuild=lambda: None,
+                )
+                self.assertEqual(res["mode"], "scheduled")
+                for _ in range(40):
+                    if mgr.status()["state"] == "completed":
+                        break
+                    time.sleep(0.1)
+                self.assertEqual(mgr.status()["state"], "completed")
+
+                # Re-running smart_sync when 0 missing finishes immediately with mode='done'
+                res2 = auto_sync.smart_sync(
+                    data_dir=root,
+                    mgr=mgr,
+                    sync_lock=lock,
+                    on_repair_garmin=lambda: {"repaired_chunks": 0},
+                    on_rebuild=lambda: None,
+                )
+                self.assertEqual(res2["mode"], "done")
+                self.assertEqual(res2["fetched"], 0)
 
 
 if __name__ == "__main__":

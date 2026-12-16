@@ -2,9 +2,9 @@
 
 讓你的 AI 助理透過單一 MCP Server 同時讀取雙平台資料，並附帶**支援手機瀏覽的離線／互動整合儀錶板**與**智慧自動排程補齊**：
 
-- **Garmin Connect（健康數據）**：睡眠、HRV、Body Battery、靜止心率、壓力、每日步數、體重、VO2 Max、SpO2 血氧與體能年齡。
-- **Strava（運動紀錄）**：活動清單（含活動直達連結）、單筆活動詳情、跑步整場最佳成績、各運動項目歷史統計與完整歷史同步。
-- **整合儀錶板（`dashboard/`）**：深色手機響應式（RWD）單檔 HTML，包含「運動 (Strava)」、「健康 (Garmin)」、「訓練 vs 恢復」、「資料完整度」四大頁籤，支援與遠端比對、手動補齊與跨 15 分鐘視窗自動排程補齊。
+- **Garmin Connect（健康數據）**：涵蓋 19 類健康、個人設定與逐日高明細曲線（睡眠、HRV、Body Battery、靜止心率、壓力、步數、體重、VO2 Max、飲水、心率區間、體能年齡，以及針對有紀錄日期的逐日睡眠時間軸／5 分鐘 HRV／SpO2 血氧／全天心率時間軸）。
+- **Strava（運動紀錄）**：活動清單（附活動直達連結 `url` 與原始 `.fit` 下載連結 `export_original_url`）、單筆活動詳情、跑步整場最佳成績、各運動項目歷史統計與完整歷史同步。
+- **整合儀錶板（`dashboard/`）**：深色手機響應式（RWD）單檔 HTML，包含「運動 (Strava)」、「健康 (Garmin)」、「訓練 vs 恢復」、「資料完整度」四大頁籤，支援精簡一鍵自動同步（超過 API 單輪安全額度時自動轉背景排程補齊）與遠端比對。
 
 所有金鑰與同步資料只存在你自己的電腦（預設 `~/garmin-strava-data`），不經過第三方伺服器。
 
@@ -93,13 +93,13 @@ STRAVA_REFRESH_TOKEN=你的Strava_Refresh_Token
 | `garmin_recovery` | 逐日 HRV、Body Battery、靜止心率與壓力 |
 | `garmin_daily` | 每日步數、距離與步數目標 |
 | `garmin_health_metrics` | 體重趨勢、VO2 Max、SpO2 血氧與體能年齡 |
-| `garmin_sync_health` | 將 Garmin 健康歷史同步到本機（可中斷續跑，略過已完成舊區段） |
+| `garmin_sync_health` | 同步 Garmin 全部健康與設定資料到本機（含飲水、心率區間、個人設定及精準對應有紀錄日期的逐日睡眠／HRV／SpO2／全天心率明細，可中斷續跑） |
 
-### Strava（運動紀錄，含免費 API 限流保護與活動連結）
+### Strava（運動紀錄，含免費 API 限流保護、活動與原始檔連結）
 | 工具 | 用途 |
 |---|---|
 | `strava_profile` | 選手資訊、官方近期／今年／生涯統計與最新一筆活動 |
-| `strava_activities` | 依日期區間與運動種類查活動清單（優先讀取本機增量快取，附 `url` 直達連結） |
+| `strava_activities` | 依日期區間與運動種類查活動清單（優先讀取本機增量快取，附 `url` 與 `export_original_url` `.fit` 下載連結） |
 | `strava_activity_detail` | 單筆活動詳情（含分段 splits、best efforts、裝備），讀後快取於本機 |
 | `strava_personal_bests` | 從 Strava 跑步歷史計算 1500／3000／5000／10000 公尺、半馬、全馬整場最佳成績 |
 | `strava_sport_records` | 每種運動的歷史統計：次數、總時數、總距離、總爬升、最長距離與時長 |
@@ -127,8 +127,8 @@ python dashboard/serve.py --lan --auto-sync
 
 - **電腦瀏覽**：自動開啟 `http://127.0.0.1:8765/`
 - **手機瀏覽**：同一 Wi-Fi 下可使用終端機顯示的區域網路網址（`http://<區網IP>:8765/`）在手機開啟，介面自動切換為手機雙欄卡片與觸控圖表。
-- **資料完整度比對**：比對本機與 Garmin／Strava 遠端最新紀錄、Strava 官方 `stats` 統計、`detail.json` 下載進度，以及 Garmin 逐項健康天數覆蓋率與錯誤區塊。
-- **智慧自動補齊排程（`--auto-sync`）**：偵測到尚缺 Strava `detail.json` 或 Garmin 錯誤區塊時，自動依 Strava 免費額度安全分批抓取；15 分鐘額度將滿時自動休眠等待 `:00/:15/:30/:45 UTC` 重置並繼續抓完至 100%，網頁端每 3 秒更新進度與倒數。
+- **精簡一鍵自動同步＋自動排程**：在「資料完整度」分頁點擊「一鍵自動同步」（`POST /api/sync/smart`），會自動更新 Garmin 與 Strava 最新資料；若剩餘待抓項目仍在 Strava 單輪安全額度內會直接同步完成，**若資料量超過 API 單輪限制則自動切換為背景排程**，等待 `:00/:15/:30/:45 UTC` 重置後接力抓完至 100%。
+- **完整度與原始檔連結**：精簡顯示 Strava 詳情進度、剩餘 API 額度與 Garmin 19 類健康覆蓋率，詳細明細收合於折疊區內；所有 Strava 活動名稱旁亦附上 **`.fit ↓`** 下載連結（`https://www.strava.com/activities/<id>/export_original`），供登入 Strava 後自行下載原始檔。
 
 ### 純靜態離線生成
 若只需產生單檔離線 HTML（無需啟動背景伺服器）：

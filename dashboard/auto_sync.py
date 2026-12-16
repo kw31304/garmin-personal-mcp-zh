@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from completeness import compute_completeness
+from garmin_personal_mcp.garmin_client import sync_garmin_daily_details
 from garmin_personal_mcp.strava_client import StravaClient, StravaRateLimitError
 
 
@@ -84,7 +85,7 @@ class AutoBackfillManager:
                 "logs": list(self._logs),
             }
 
-    def start(self) -> bool:
+    def start(self, skip_garmin: bool = False) -> bool:
         """Start background auto-backfill if not already active. Returns True if started."""
         with self._lock:
             if self._thread is not None and self._thread.is_alive():
@@ -96,7 +97,12 @@ class AutoBackfillManager:
             self._state = "running"
             self._phase = "啟動自動排程"
             self._next_run_epoch = None
-            self._thread = threading.Thread(target=self._run_loop, name="auto-backfill", daemon=True)
+            self._thread = threading.Thread(
+                target=self._run_loop,
+                args=(skip_garmin,),
+                name="auto-backfill",
+                daemon=True,
+            )
             self._thread.start()
             return True
 
@@ -126,18 +132,27 @@ class AutoBackfillManager:
             except Exception as exc:
                 self._log(f"更新儀錶板快取失敗：{exc}")
 
-    def _run_loop(self) -> None:
+    def _run_loop(self, skip_garmin: bool = False) -> None:
         self._log("啟動智慧自動補齊排程...")
         try:
-            # Step 1: Repair Garmin error chunks & sync latest Garmin days once if needed
-            if not self._stop_event.is_set() and self.on_repair_garmin:
+            # Step 1: Repair Garmin error chunks, sync latest Garmin days & missing daily details
+            if not skip_garmin and not self._stop_event.is_set() and self.on_repair_garmin:
                 comp = compute_completeness(self.data_dir)
-                if comp["garmin"]["total_error_chunks"] > 0:
-                    self._set_state("running", "修復 Garmin 錯誤區塊")
-                    self._log(f"偵測到 {comp['garmin']['total_error_chunks']} 個 Garmin 錯誤區塊，開始修復...")
+                g_need = (
+                    comp["garmin"]["total_error_chunks"] > 0
+                    or comp["garmin"].get("latest_date") != datetime.now().strftime("%Y-%m-%d")
+                    or comp["garmin"].get("daily_details_missing", 0) > 0
+                )
+                if g_need:
+                    self._set_state("running", "同步 Garmin 健康與逐日明細")
+                    self._log("同步 Garmin 最新健康數據並補齊逐日明細...")
                     with self.sync_lock:
                         res = self.on_repair_garmin()
-                    self._log(f"Garmin 修復完成：修復 {res.get('repaired_chunks', 0)} 個區塊。")
+                        g_det = sync_garmin_daily_details(self.data_dir / "garmin" / "raw", pause=0.8, budget=120)
+                    self._log(
+                        f"Garmin 同步完成（修復 {res.get('repaired_chunks', 0)} 個錯誤、"
+                        f"補抓逐日明細 {g_det['fetched']} 筆、尚餘 {g_det['remaining']} 筆）。"
+                    )
                     self._rebuild_safe()
 
             # Step 2: Loop over Strava missing details across rate-limit windows
@@ -256,3 +271,106 @@ class AutoBackfillManager:
         except Exception as exc:
             self._set_state("error", "排程發生錯誤")
             self._log(f"自動排程錯誤：{exc}")
+
+
+def smart_sync(
+    data_dir: Path,
+    mgr: AutoBackfillManager,
+    sync_lock: threading.Lock,
+    on_repair_garmin: Callable[[], dict[str, Any]],
+    on_rebuild: Callable[[], None],
+) -> dict[str, Any]:
+    """One-click sync: complete immediately if within Strava quota, else auto-start scheduler."""
+    if mgr.status()["active"]:
+        return {
+            "mode": "scheduled",
+            "auto_sync": mgr.status(),
+            "message": "自動補齊排程正在背景執行中。",
+        }
+
+    with sync_lock:
+        garmin_res = on_repair_garmin()
+        sc = StravaClient(data_dir=data_dir)
+        comp_before = compute_completeness(data_dir)
+        full_synced = comp_before["strava"]["full_history_synced"]
+
+        try:
+            _, idx_meta = sc.sync_activity_index(
+                force_refresh=True,
+                full_backfill=not full_synced,
+                reserve_15m=mgr.reserve_15m,
+                reserve_day=mgr.reserve_day,
+            )
+        except StravaRateLimitError as exc:
+            on_rebuild()
+            mgr.start(skip_garmin=True)
+            return {
+                "mode": "scheduled",
+                "auto_sync": mgr.status(),
+                "message": f"Strava 接近限流（{exc}），已自動啟動排程等待重置後補齊。",
+            }
+
+        acts = sc._sorted_activities(sc.load_index()["activities"])
+        pending_ids = [
+            str(a["id"])
+            for a in acts
+            if not (sc.data_dir / "activities" / str(a["id"]) / "detail.json").is_file()
+        ]
+        snap = sc.limiter.snapshot()
+        avail_15m = max(0, snap["read_15m_remaining"] - mgr.reserve_15m)
+        avail_day = max(0, snap["read_day_remaining"] - mgr.reserve_day)
+        safe_now = min(avail_15m, avail_day, mgr.batch_cap)
+
+        if len(pending_ids) == 0:
+            on_rebuild()
+            return {
+                "mode": "done",
+                "fetched": 0,
+                "garmin": garmin_res,
+                "idx_meta": idx_meta,
+                "auto_sync": mgr.status(),
+                "message": "一鍵同步完成！Garmin 健康與 Strava 全部活動皆已是最新且 100% 完整。",
+            }
+
+        if len(pending_ids) <= safe_now:
+            fetched = 0
+            hit_limit = False
+            for aid in pending_ids:
+                try:
+                    sc.get_activity_detail(aid)
+                    fetched += 1
+                    time.sleep(0.25)
+                except StravaRateLimitError:
+                    hit_limit = True
+                    break
+            on_rebuild()
+            if hit_limit:
+                mgr.start(skip_garmin=True)
+                return {
+                    "mode": "scheduled",
+                    "fetched": fetched,
+                    "auto_sync": mgr.status(),
+                    "message": f"已補抓 {fetched} 筆詳情，剩餘項目接近限流，已自動切換背景排程接力補齊。",
+                }
+            return {
+                "mode": "done",
+                "fetched": fetched,
+                "garmin": garmin_res,
+                "auto_sync": mgr.status(),
+                "message": f"一鍵同步完成！已更新 Garmin 健康並補齊 {fetched} 筆 Strava 詳情（100% 完整）。",
+            }
+
+        # Too many items for one safe window -> auto-start background scheduler
+        on_rebuild()
+
+    mgr.start(skip_garmin=True)
+    return {
+        "mode": "scheduled",
+        "pending": len(pending_ids),
+        "safe_now": safe_now,
+        "auto_sync": mgr.status(),
+        "message": (
+            f"偵測到尚餘 {len(pending_ids)} 筆 Strava 詳情（超過單輪安全額度 {safe_now} 次），"
+            "已自動啟動智慧排程分批補齊至 100%！"
+        ),
+    }
