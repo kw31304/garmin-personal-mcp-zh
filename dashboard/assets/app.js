@@ -1,6 +1,28 @@
 /* Garmin + Strava Multi-Page Dashboard Client */
 (() => {
   const DATA = window.DASHBOARD_DATA || { strava: {}, garmin: {}, completeness: {} };
+  let ACTIVE_SUBTAB = "";
+
+  function ssGet(key) {
+    try { return sessionStorage.getItem(key); } catch (_) { return null; }
+  }
+  function ssSet(key, val) {
+    try { sessionStorage.setItem(key, String(val)); } catch (_) {}
+  }
+  function scrollStorageKey(pageKey, subId) {
+    return subId ? `gs_scroll_${pageKey}_${subId}` : `gs_scroll_${pageKey}`;
+  }
+  function saveScrollNow(pageKey) {
+    const shell = document.getElementById("app-shell");
+    if (shell) ssSet(scrollStorageKey(pageKey, ACTIVE_SUBTAB), Math.round(shell.scrollTop || 0));
+  }
+  function restoreScrollNow(pageKey, subId) {
+    const shell = document.getElementById("app-shell");
+    if (!shell) return;
+    const raw = ssGet(scrollStorageKey(pageKey, subId));
+    const y = raw !== null ? Number(raw) : 0;
+    shell.scrollTop = Number.isFinite(y) && y > 0 ? y : 0;
+  }
 
   const SPORT_COLORS = {
     Ride: "#fc5200",
@@ -118,7 +140,7 @@
     </div>`;
   }
 
-  function renderLineChart(containerId, items, seriesList, unit) {
+  function renderLineChart(containerId, items, seriesList, unit, opts) {
     const W = 560, H = 195, padL = 36, padR = 12, padT = 16, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
     const allVals = [];
@@ -157,16 +179,18 @@
     }).join("");
 
     const hitW = cw / Math.max(items.length, 1);
+    const step = Math.max(1, Math.ceil(items.length / 6));
     const hitTargets = items.map((d, i) => {
       const x = mapX(i);
       const parts = seriesList.map(s => `${s.label}: ${d[s.key] ?? "無"}`).join(" ｜ ");
-      const showLbl = i === 0 || i === Math.floor(items.length / 2) || i === items.length - 1 || i % 7 === 0;
+      const showLbl = i === 0 || i === items.length - 1 || (i % step === 0 && items.length - 1 - i >= Math.ceil(step * 0.5));
+      const tipText = opts && opts.tipFormatter ? opts.tipFormatter(d) : `${d.date}：${parts} ${unit}`;
       const rings = seriesList.map(s => {
         const raw = d[s.key];
         if (raw === null || raw === undefined) return "";
         return `<circle class="pt-ring" cx="${x.toFixed(1)}" cy="${mapY(Number(raw)).toFixed(1)}" r="5" fill="var(--card)" stroke="${s.color}" stroke-width="2.4" />`;
       }).join("");
-      return `<g class="svg-pt" data-idx="${i}" data-x="${x.toFixed(1)}" data-tip="${esc(d.date)}：${esc(parts)} ${esc(unit)}">` +
+      return `<g class="svg-pt" data-idx="${i}" data-x="${x.toFixed(1)}" data-date="${esc(d.date || "")}" data-tip="${esc(tipText)}">` +
              `<rect x="${(x - hitW / 2).toFixed(1)}" y="${padT}" width="${hitW.toFixed(1)}" height="${ch}" fill="transparent" />` +
              rings +
              (showLbl ? `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="9.5">${esc(d.label)}</text>` : "") +
@@ -210,7 +234,11 @@
             guide.setAttribute("visibility", "visible");
           }
           tipEl.textContent = pt.dataset.tip || "";
+          if (typeof wrap._onSelect === "function") {
+            wrap._onSelect(clamped, pt.dataset.date || "", pt);
+          }
         };
+        wrap._activateIdx = activateIdx;
 
         const idxFromClientX = clientX => {
           if (!svg.getBoundingClientRect || !count) return 0;
@@ -328,27 +356,185 @@
   }
 
   function bindSubtabs(contentRoot, tabs) {
+    const pageKey = document.body.dataset.page || "";
     const dockSlot = document.getElementById("bottom-subtabs");
     const tabHost = dockSlot || contentRoot;
+    const savedSub = ssGet(`gs_subtab_${pageKey}`);
+    const hasSaved = Boolean(Array.isArray(tabs) && tabs.some(t => t.id === savedSub));
+    const initialSub = hasSaved ? savedSub : (Array.isArray(tabs) && tabs[0] ? tabs[0].id : "");
+    ACTIVE_SUBTAB = initialSub;
+
     if (dockSlot && Array.isArray(tabs)) {
-      dockSlot.innerHTML = tabs.map((t, i) =>
-        `<button class="subtab-btn${i === 0 ? " active" : ""}" data-sub="${esc(t.id)}">${esc(t.label)}</button>`
+      dockSlot.innerHTML = tabs.map(t =>
+        `<button class="subtab-btn${t.id === initialSub ? " active" : ""}" data-sub="${esc(t.id)}">${esc(t.label)}</button>`
       ).join("");
+    }
+    if (initialSub) {
+      contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${initialSub}`));
     }
     tabHost.querySelectorAll(".subtab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         const target = btn.dataset.sub;
+        const shell = document.getElementById("app-shell");
+        if (target === ACTIVE_SUBTAB) {
+          if (shell) shell.scrollTop = 0;
+          saveScrollNow(pageKey);
+          return;
+        }
+        saveScrollNow(pageKey);
+        ACTIVE_SUBTAB = target;
+        ssSet(`gs_subtab_${pageKey}`, target);
         tabHost.querySelectorAll(".subtab-btn").forEach(b => b.classList.toggle("active", b === btn));
         contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${target}`));
-        const shell = document.getElementById("app-shell");
-        if (shell) shell.scrollTop = 0;
+        restoreScrollNow(pageKey, target);
       });
     });
   }
 
+  /* ---------------- Shared Horizontal Swipe & Stage Transition ---------------- */
+  function buildStageAnimMeta(anim, outClass) {
+    const transDir = anim && anim.dir;
+    const enterStyle = transDir ? `--enter-x:${transDir === "prev" ? "-30%" : "30%"}` : "";
+    const enterCls = transDir ? " cal-enter" : "";
+    const fadeCls = transDir ? " cal-anim-fade" : "";
+    const outHtml = (anim && anim.prevHtml)
+      ? `<div class="${outClass}" style="--from-x:${Number(anim.fromOffset || 0).toFixed(1)}px;--from-op:${Number(anim.fromOpacity ?? 0.92).toFixed(2)};--exit-x:${transDir === "prev" ? "36%" : "-36%"}">${anim.prevHtml}</div>`
+      : "";
+    return { enterStyle, enterCls, fadeCls, outHtml };
+  }
+
+  function finishStageTransition(stageEl, paneEl, anim, outSelector) {
+    if (!anim || !stageEl || !paneEl) return;
+    const prevH = Number(anim.prevHeight || 0);
+    const nextH = paneEl.offsetHeight || 0;
+    if (prevH > 0 && nextH > 0 && prevH !== nextH) {
+      stageEl.style.height = `${prevH}px`;
+      void stageEl.offsetHeight;
+      stageEl.style.height = `${nextH}px`;
+    }
+    setTimeout(() => {
+      stageEl.querySelectorAll(outSelector).forEach(n => n.remove?.());
+      paneEl.classList.remove("cal-enter");
+      stageEl.style.height = "";
+    }, 280);
+  }
+
+  function bindHorizontalSwipe(opts) {
+    const {
+      paneEl, badgeEl,
+      canPrev, canNext,
+      prevLabel, nextLabel,
+      edgePrevLabel, edgeNextLabel,
+      onPrev, onNext,
+      onSuppressClick,
+      shouldIgnoreTarget,
+    } = opts;
+    if (!paneEl) return;
+
+    let dragActive = false, dragMode = "", startX = 0, startY = 0, lastDx = 0, lastOffset = 0, lastOp = 1;
+    const hideBadge = () => {
+      if (!badgeEl) return;
+      badgeEl.className = "cal-swipe-badge";
+      badgeEl.textContent = "";
+    };
+    const showBadge = dx => {
+      if (!badgeEl || Math.abs(dx) < 20) { hideBadge(); return; }
+      const isPrev = dx > 0;
+      const valid = isPrev ? canPrev() : canNext();
+      const sideCls = isPrev ? "left" : "right";
+      badgeEl.textContent = valid
+        ? (isPrev ? prevLabel() : nextLabel())
+        : (isPrev ? (edgePrevLabel || "已是最前") : (edgeNextLabel || "已是最後"));
+      badgeEl.className = `cal-swipe-badge show ${sideCls}${valid ? "" : " edge"}`;
+    };
+    const onStart = (x, y, target) => {
+      if (shouldIgnoreTarget && shouldIgnoreTarget(target)) return;
+      dragActive = true;
+      dragMode = "";
+      startX = x;
+      startY = y;
+      lastDx = 0;
+      lastOffset = 0;
+      lastOp = 1;
+    };
+    const onMove = (x, y, e) => {
+      if (!dragActive) return;
+      const dx = x - startX;
+      const dy = y - startY;
+      if (!dragMode) {
+        if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          dragMode = "swipe";
+          paneEl.classList.add("dragging");
+        } else if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+          dragActive = false;
+          return;
+        }
+      }
+      if (dragMode === "swipe") {
+        if (e && e.cancelable) e.preventDefault();
+        lastDx = dx;
+        const canMove = (dx > 0 && canPrev()) || (dx < 0 && canNext());
+        lastOffset = canMove ? Math.max(-96, Math.min(96, dx * 0.52)) : Math.max(-32, Math.min(32, dx * 0.16));
+        lastOp = canMove ? Math.max(0.68, 1 - Math.abs(lastOffset) / 280) : 0.9;
+        paneEl.style.transform = `translateX(${lastOffset.toFixed(1)}px)`;
+        paneEl.style.opacity = lastOp.toFixed(2);
+        showBadge(dx);
+      }
+    };
+    const onEnd = () => {
+      if (!dragActive && dragMode !== "swipe") return;
+      const wasSwipe = dragMode === "swipe";
+      const dx = lastDx;
+      const snapMeta = { offset: lastOffset, opacity: lastOp };
+      dragActive = false;
+      dragMode = "";
+      paneEl.classList.remove("dragging");
+      hideBadge();
+      if (wasSwipe) {
+        if (onSuppressClick) onSuppressClick();
+        const switched = dx > 48
+          ? (canPrev() && onPrev(snapMeta))
+          : (dx < -48 ? (canNext() && onNext(snapMeta)) : false);
+        if (!switched) {
+          paneEl.style.transform = "";
+          paneEl.style.opacity = "";
+        }
+      }
+    };
+
+    paneEl.addEventListener("pointerdown", e => {
+      if (e.pointerType === "touch") return;
+      if (e.button !== 0) return;
+      onStart(e.clientX, e.clientY, e.target);
+    });
+    paneEl.addEventListener("pointermove", e => {
+      if (e.pointerType === "touch") return;
+      onMove(e.clientX, e.clientY, e);
+    });
+    paneEl.addEventListener("pointerup", onEnd);
+    paneEl.addEventListener("pointercancel", onEnd);
+    paneEl.addEventListener("pointerleave", onEnd);
+
+    paneEl.addEventListener("touchstart", e => {
+      const t = e.touches && e.touches[0];
+      if (t) onStart(t.clientX, t.clientY, e.target);
+    }, { passive: true });
+    paneEl.addEventListener("touchmove", e => {
+      const t = e.touches && e.touches[0];
+      if (t) onMove(t.clientX, t.clientY, e);
+    }, { passive: false });
+    paneEl.addEventListener("touchend", onEnd, { passive: true });
+    paneEl.addEventListener("touchcancel", onEnd, { passive: true });
+  }
+
   /* ---------------- Page 1: Training Calendar ---------------- */
-  let CAL_MONTH = null;
-  let CAL_SELECTED_DATE = null;
+  let CAL_MONTH = ssGet("gs_cal_month");
+  let CAL_SELECTED_DATE = ssGet("gs_cal_date");
+
+  function saveCalendarState() {
+    ssSet("gs_cal_month", CAL_MONTH || "");
+    ssSet("gs_cal_date", CAL_SELECTED_DATE || "");
+  }
 
   function buildMonthOptions() {
     const s = DATA.strava || {};
@@ -382,6 +568,7 @@
       CAL_SELECTED_DATE = mDates.length ? mDates[mDates.length - 1]
         : (hDates.length ? hDates[hDates.length - 1] : `${CAL_MONTH}-01`);
     }
+    saveCalendarState();
 
     const [yr, mo] = CAL_MONTH.split("-").map(Number);
     const firstDay = new Date(yr, mo - 1, 1);
@@ -501,15 +688,7 @@
         </div>`;
     }
 
-    const transDir = anim && anim.dir;
-    const enterStyle = transDir
-      ? `--enter-x:${transDir === "prev" ? "-30%" : "30%"}`
-      : "";
-    const enterCls = transDir ? " cal-enter" : "";
-    const fadeCls = transDir ? " cal-anim-fade" : "";
-    const outHtml = (anim && anim.prevHtml)
-      ? `<div class="cal-grid cal-grid-out" style="--from-x:${Number(anim.fromOffset || 0).toFixed(1)}px;--from-op:${Number(anim.fromOpacity ?? 0.92).toFixed(2)};--exit-x:${transDir === "prev" ? "36%" : "-36%"}">${anim.prevHtml}</div>`
-      : "";
+    const { enterStyle, enterCls, fadeCls, outHtml } = buildStageAnimMeta(anim, "cal-grid cal-grid-out");
 
     el.innerHTML = `
       <div class="section-title">訓練日曆（Garmin 健康 ＋ Strava 運動）<span class="section-sub">點擊日期查看詳情 ｜ 左右拖曳或滑動切換月份</span></div>
@@ -546,25 +725,12 @@
     const calStage = el.querySelector("#cal-stage");
     const calGrid = el.querySelector("#cal-grid-active");
     const swipeBadge = el.querySelector("#cal-swipe-badge");
-
-    if (anim && calStage && calGrid) {
-      const prevH = Number(anim.prevHeight || 0);
-      const nextH = calGrid.offsetHeight || 0;
-      if (prevH > 0 && nextH > 0 && prevH !== nextH) {
-        calStage.style.height = `${prevH}px`;
-        void calStage.offsetHeight;
-        calStage.style.height = `${nextH}px`;
-      }
-      setTimeout(() => {
-        calStage.querySelectorAll(".cal-grid-out").forEach(n => n.remove?.());
-        calGrid.classList.remove("cal-enter");
-        calStage.style.height = "";
-      }, 280);
-    }
+    finishStageTransition(calStage, calGrid, anim, ".cal-grid-out");
 
     const selectDateInPlace = dIso => {
       if (!dIso || dIso === CAL_SELECTED_DATE) return;
       CAL_SELECTED_DATE = dIso;
+      saveCalendarState();
       el.querySelectorAll(".cal-cell[data-date]").forEach(c => {
         c.classList.toggle("selected", c.dataset.date === dIso);
       });
@@ -619,113 +785,44 @@
       });
     });
 
-    if (calGrid) {
-      let dragActive = false, dragMode = "", startX = 0, startY = 0, lastDx = 0, lastOffset = 0, lastOp = 1;
-      const hideBadge = () => {
-        if (!swipeBadge) return;
-        swipeBadge.className = "cal-swipe-badge";
-        swipeBadge.textContent = "";
-      };
-      const showBadge = dx => {
-        if (!swipeBadge || Math.abs(dx) < 20) { hideBadge(); return; }
-        const isPrev = dx > 0;
-        const targetIdx = isPrev ? curIdx + 1 : curIdx - 1;
-        const valid = targetIdx >= 0 && targetIdx < months.length;
-        const sideCls = isPrev ? "left" : "right";
-        const ymLabel = valid
-          ? (isPrev ? `◀ ${months[targetIdx].replace("-", " 年 ")} 月` : `${months[targetIdx].replace("-", " 年 ")} 月 ▶`)
-          : (isPrev ? "已是最早月份" : "已是最新月份");
-        swipeBadge.textContent = ymLabel;
-        swipeBadge.className = `cal-swipe-badge show ${sideCls}${valid ? "" : " edge"}`;
-      };
-      const onStart = (x, y) => {
-        dragActive = true;
-        dragMode = "";
-        startX = x;
-        startY = y;
-        lastDx = 0;
-        lastOffset = 0;
-        lastOp = 1;
-      };
-      const onMove = (x, y, e) => {
-        if (!dragActive) return;
-        const dx = x - startX;
-        const dy = y - startY;
-        if (!dragMode) {
-          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-            dragMode = "swipe";
-            calGrid.classList.add("dragging");
-          } else if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
-            dragActive = false;
-            return;
-          }
-        }
-        if (dragMode === "swipe") {
-          if (e && e.cancelable) e.preventDefault();
-          lastDx = dx;
-          const canMove = (dx > 0 && curIdx < months.length - 1) || (dx < 0 && curIdx > 0);
-          lastOffset = canMove ? Math.max(-96, Math.min(96, dx * 0.52)) : Math.max(-32, Math.min(32, dx * 0.16));
-          lastOp = canMove ? Math.max(0.68, 1 - Math.abs(lastOffset) / 280) : 0.9;
-          calGrid.style.transform = `translateX(${lastOffset.toFixed(1)}px)`;
-          calGrid.style.opacity = lastOp.toFixed(2);
-          showBadge(dx);
-        }
-      };
-      const onEnd = () => {
-        if (!dragActive && dragMode !== "swipe") return;
-        const wasSwipe = dragMode === "swipe";
-        const dx = lastDx;
-        const snapMeta = { offset: lastOffset, opacity: lastOp };
-        dragActive = false;
-        dragMode = "";
-        calGrid.classList.remove("dragging");
-        hideBadge();
-        if (wasSwipe) {
-          suppressNextClick = true;
-          setTimeout(() => { suppressNextClick = false; }, 60);
-          const switched = dx > 48 ? goMonth(1, snapMeta) : (dx < -48 ? goMonth(-1, snapMeta) : false);
-          if (!switched) {
-            calGrid.style.transform = "";
-            calGrid.style.opacity = "";
-          }
-        }
-      };
-
-      calGrid.addEventListener("pointerdown", e => {
-        if (e.pointerType === "touch") return;
-        if (e.button !== 0) return;
-        onStart(e.clientX, e.clientY);
-      });
-      calGrid.addEventListener("pointermove", e => {
-        if (e.pointerType === "touch") return;
-        onMove(e.clientX, e.clientY, e);
-      });
-      calGrid.addEventListener("pointerup", onEnd);
-      calGrid.addEventListener("pointercancel", onEnd);
-      calGrid.addEventListener("pointerleave", onEnd);
-
-      calGrid.addEventListener("touchstart", e => {
-        const t = e.touches && e.touches[0];
-        if (t) onStart(t.clientX, t.clientY);
-      }, { passive: true });
-      calGrid.addEventListener("touchmove", e => {
-        const t = e.touches && e.touches[0];
-        if (t) onMove(t.clientX, t.clientY, e);
-      }, { passive: false });
-      calGrid.addEventListener("touchend", onEnd, { passive: true });
-      calGrid.addEventListener("touchcancel", onEnd, { passive: true });
-    }
+    bindHorizontalSwipe({
+      paneEl: calGrid,
+      badgeEl: swipeBadge,
+      canPrev: () => curIdx < months.length - 1,
+      canNext: () => curIdx > 0,
+      prevLabel: () => `◀ ${months[curIdx + 1].replace("-", " 年 ")} 月`,
+      nextLabel: () => `${months[curIdx - 1].replace("-", " 年 ")} 月 ▶`,
+      edgePrevLabel: "已是最早月份",
+      edgeNextLabel: "已是最新月份",
+      onPrev: snapMeta => goMonth(1, snapMeta),
+      onNext: snapMeta => goMonth(-1, snapMeta),
+      onSuppressClick: () => {
+        suppressNextClick = true;
+        setTimeout(() => { suppressNextClick = false; }, 60);
+      },
+    });
   }
 
   /* ---------------- Page 2: Sport (with Level-2 Sub-Tabs) ---------------- */
   const _NOW = new Date();
   const CUR_YEAR = String(_NOW.getFullYear());
   const CUR_MONTH = String(_NOW.getMonth() + 1).padStart(2, "0");
-  let HIST_YEAR = CUR_YEAR;
-  let HIST_MONTH = CUR_MONTH;
-  let HIST_QUERY = "";
-  let HIST_PAGE = 1;
+  const _ssY = ssGet("gs_hist_year");
+  const _ssM = ssGet("gs_hist_month");
+  const _ssQ = ssGet("gs_hist_q");
+  const _ssP = ssGet("gs_hist_page");
+  let HIST_YEAR = _ssY !== null ? _ssY : CUR_YEAR;
+  let HIST_MONTH = _ssM !== null ? _ssM : CUR_MONTH;
+  let HIST_QUERY = _ssQ !== null ? _ssQ : "";
+  let HIST_PAGE = _ssP ? Math.max(1, Number(_ssP) || 1) : 1;
   const HIST_PAGE_SIZE = 10;
+
+  function saveHistoryState() {
+    ssSet("gs_hist_year", HIST_YEAR);
+    ssSet("gs_hist_month", HIST_MONTH);
+    ssSet("gs_hist_q", HIST_QUERY);
+    ssSet("gs_hist_page", HIST_PAGE);
+  }
 
   function getAllStravaActivities() {
     const byDate = (DATA.strava && DATA.strava.calendar_by_date) || {};
@@ -747,7 +844,7 @@
     return tokens;
   }
 
-  function renderHistoryList() {
+  function renderHistoryList(anim) {
     const sumEl = document.getElementById("hist-summary");
     const listEl = document.getElementById("hist-list");
     if (!sumEl || !listEl) return;
@@ -811,23 +908,7 @@
         </div>
       </div>`).join("");
 
-    let pagerHtml = "";
-    if (totalPages > 1) {
-      const tokens = buildPageTokens(HIST_PAGE, totalPages);
-      const btnHtml = tokens.map(t =>
-        t === "..."
-          ? `<span class="page-ellipsis">……</span>`
-          : `<button class="page-btn ${t === HIST_PAGE ? "active" : ""}" data-page="${t}">${t}</button>`
-      ).join("");
-      pagerHtml = `
-        <div class="pager" role="navigation" aria-label="活動分頁">
-          <button class="page-btn" data-page="${HIST_PAGE - 1}" ${HIST_PAGE <= 1 ? "disabled" : ""} aria-label="上一頁">${ico("chevron-left", "ico ico-sm")}</button>
-          ${btnHtml}
-          <button class="page-btn" data-page="${HIST_PAGE + 1}" ${HIST_PAGE >= totalPages ? "disabled" : ""} aria-label="下一頁">${ico("chevron-right", "ico ico-sm")}</button>
-        </div>`;
-    }
-
-    listEl.innerHTML = `
+    const paneInnerHtml = `
       <div class="desktop-table table-wrap">
         <table>
           <thead><tr><th>日期</th><th>種類</th><th>名稱</th><th class="num">距離</th><th class="num">移動時間</th><th class="num">爬升</th><th class="num">均心</th><th class="num">均功</th></tr></thead>
@@ -835,17 +916,91 @@
         </table>
       </div>
       <div class="mobile-list">${mobileCards}</div>
+    `;
+
+    if (totalPages <= 1) {
+      listEl.innerHTML = paneInnerHtml;
+      return;
+    }
+
+    const tokens = buildPageTokens(HIST_PAGE, totalPages);
+    const btnHtml = tokens.map(t =>
+      t === "..."
+        ? `<span class="page-ellipsis">……</span>`
+        : `<button class="page-btn ${t === HIST_PAGE ? "active" : ""}" data-page="${t}">${t}</button>`
+    ).join("");
+    const pagerHtml = `
+      <div class="pager" role="navigation" aria-label="活動分頁">
+        <button class="page-btn" data-page="${HIST_PAGE - 1}" ${HIST_PAGE <= 1 ? "disabled" : ""} aria-label="上一頁">${ico("chevron-left", "ico ico-sm")}</button>
+        ${btnHtml}
+        <button class="page-btn" data-page="${HIST_PAGE + 1}" ${HIST_PAGE >= totalPages ? "disabled" : ""} aria-label="下一頁">${ico("chevron-right", "ico ico-sm")}</button>
+      </div>
+      <div class="hist-swipe-hint">左右滑動／拖曳可切換分頁（第 ${HIST_PAGE} / ${totalPages} 頁）</div>`;
+
+    const { enterStyle, enterCls, outHtml } = buildStageAnimMeta(anim, "hist-pane hist-pane-out");
+    listEl.innerHTML = `
+      <div class="hist-stage" id="hist-stage">
+        ${outHtml}
+        <div class="hist-pane${enterCls}" id="hist-pane-active" style="${enterStyle}">${paneInnerHtml}</div>
+        <div class="cal-swipe-badge" id="hist-swipe-badge"></div>
+      </div>
       ${pagerHtml}
     `;
 
-    listEl.querySelectorAll(".page-btn[data-page]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        const p = Number(btn.dataset.page);
-        if (p >= 1 && p <= totalPages && p !== HIST_PAGE) {
-          HIST_PAGE = p;
-          renderHistoryList();
-        }
+    const histStage = listEl.querySelector("#hist-stage");
+    const histPane = listEl.querySelector("#hist-pane-active");
+    const histBadge = listEl.querySelector("#hist-swipe-badge");
+    finishStageTransition(histStage, histPane, anim, ".hist-pane-out");
+
+    const goHistPage = (targetPage, dragMeta) => {
+      if (targetPage < 1 || targetPage > totalPages || targetPage === HIST_PAGE) return false;
+      const dir = targetPage < HIST_PAGE ? "prev" : "next";
+      const prevHtml = histPane ? histPane.innerHTML : "";
+      const prevHeight = histPane ? (histPane.offsetHeight || 0) : 0;
+      HIST_PAGE = targetPage;
+      saveHistoryState();
+      renderHistoryList({
+        dir,
+        fromOffset: dragMeta ? dragMeta.offset : 0,
+        fromOpacity: dragMeta ? dragMeta.opacity : 0.92,
+        prevHtml,
+        prevHeight,
       });
+      return true;
+    };
+
+    listEl.querySelectorAll(".page-btn[data-page]").forEach(btn => {
+      btn.addEventListener("click", () => goHistPage(Number(btn.dataset.page)));
+    });
+
+    let suppressHistClick = false;
+    histPane?.addEventListener("click", e => {
+      if (suppressHistClick) {
+        if (e.cancelable) e.preventDefault();
+        e.stopPropagation?.();
+        suppressHistClick = false;
+      }
+    }, true);
+
+    bindHorizontalSwipe({
+      paneEl: histPane,
+      badgeEl: histBadge,
+      canPrev: () => HIST_PAGE > 1,
+      canNext: () => HIST_PAGE < totalPages,
+      prevLabel: () => `◀ 第 ${HIST_PAGE - 1} 頁`,
+      nextLabel: () => `第 ${HIST_PAGE + 1} 頁 ▶`,
+      edgePrevLabel: "已是第 1 頁",
+      edgeNextLabel: "已是最後一頁",
+      onPrev: snapMeta => goHistPage(HIST_PAGE - 1, snapMeta),
+      onNext: snapMeta => goHistPage(HIST_PAGE + 1, snapMeta),
+      shouldIgnoreTarget: target => {
+        const tw = target?.closest?.(".table-wrap");
+        return Boolean(tw && tw.scrollWidth > tw.clientWidth + 2);
+      },
+      onSuppressClick: () => {
+        suppressHistClick = true;
+        setTimeout(() => { suppressHistClick = false; }, 60);
+      },
     });
   }
 
@@ -994,11 +1149,12 @@
     ]);
     renderHistoryList();
 
-    el.querySelector("#hist-year")?.addEventListener("change", e => { HIST_YEAR = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
-    el.querySelector("#hist-month")?.addEventListener("change", e => { HIST_MONTH = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
-    el.querySelector("#hist-q")?.addEventListener("input", e => { HIST_QUERY = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
+    el.querySelector("#hist-year")?.addEventListener("change", e => { HIST_YEAR = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });
+    el.querySelector("#hist-month")?.addEventListener("change", e => { HIST_MONTH = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });
+    el.querySelector("#hist-q")?.addEventListener("input", e => { HIST_QUERY = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });
     el.querySelector("#hist-cur-month")?.addEventListener("click", () => {
       HIST_YEAR = CUR_YEAR; HIST_MONTH = CUR_MONTH; HIST_QUERY = ""; HIST_PAGE = 1;
+      saveHistoryState();
       el.querySelector("#hist-year").value = CUR_YEAR;
       el.querySelector("#hist-month").value = CUR_MONTH;
       el.querySelector("#hist-q").value = "";
@@ -1006,6 +1162,7 @@
     });
     el.querySelector("#hist-reset")?.addEventListener("click", () => {
       HIST_YEAR = ""; HIST_MONTH = ""; HIST_QUERY = ""; HIST_PAGE = 1;
+      saveHistoryState();
       el.querySelector("#hist-year").value = "";
       el.querySelector("#hist-month").value = "";
       el.querySelector("#hist-q").value = "";
@@ -1026,8 +1183,45 @@
     const stageTotal = sl30 ? (sl30.deep_h + sl30.rem_h + sl30.light_h) : 0;
     const pct = x => stageTotal > 0 ? (x / stageTotal * 100).toFixed(1) : "0";
     const weightLatest = g.weight.length ? g.weight[g.weight.length - 1] : null;
-    const vo2Latest = g.vo2_max.length ? g.vo2_max[g.vo2_max.length - 1] : null;
+    const vo2List = Array.isArray(g.vo2_max) ? g.vo2_max : [];
+    const vo2Latest = vo2List.length ? vo2List[vo2List.length - 1] : null;
     const fa = g.fitness_age;
+
+    const vo2Sports = [...new Set(vo2List.map(v => v.sport).filter(Boolean))];
+    const vo2Palette = ["#00b4d8", "#10b981", "#f59e0b", "#818cf8"];
+    let vo2ChartHtml = `<div class="empty-note">尚無資料</div>`;
+    let vo2SubMeta = "";
+    if (vo2List.length) {
+      const vo2Vals = vo2List.map(v => Number(v.value));
+      const vo2Min = Math.min(...vo2Vals), vo2Max = Math.max(...vo2Vals);
+      vo2SubMeta = `（共 ${vo2List.length} 筆 ｜ 區間 ${vo2Min}–${vo2Max}）`;
+      if (vo2Sports.length <= 1) {
+        const vo2Items = vo2List.map(v => ({
+          date: v.date,
+          label: v.date.slice(2, 7),
+          sport: v.sport || "VO2",
+          value: v.value,
+        }));
+        vo2ChartHtml = renderLineChart("chart-vo2", vo2Items, [
+          { key: "value", label: vo2Sports[0] || "VO2 Max", color: "#00b4d8" },
+        ], "", {
+          tipFormatter: d => `${d.date}（${d.sport}）：VO2 Max ${d.value}`,
+        });
+      } else {
+        const dateMap = new Map();
+        vo2List.forEach(v => {
+          if (!dateMap.has(v.date)) dateMap.set(v.date, { date: v.date, label: v.date.slice(2, 7) });
+          dateMap.get(v.date)[v.sport] = v.value;
+        });
+        const vo2Items = [...dateMap.values()].sort((a, b) => a.date.localeCompare(b.date));
+        const vo2Series = vo2Sports.map((sp, i) => ({
+          key: sp,
+          label: sp,
+          color: vo2Palette[i % vo2Palette.length],
+        }));
+        vo2ChartHtml = renderLineChart("chart-vo2", vo2Items, vo2Series, "");
+      }
+    }
 
     el.innerHTML = `
       <div id="sub-hl-sleep" class="subpanel active">
@@ -1129,18 +1323,89 @@
             <div class="kpi-foot">${fa ? `實際年齡 ${fa.chronological_age ?? "—"} 歲 ｜ 可達成目標 ${fa.achievable_age ?? "—"} 歲` : "尚無資料"}</div>
           </div>
         </div>
-        <div class="card" style="margin-top:14px">
-          <div class="kpi-label">每日步數趨勢（近 30 天）</div>
-          ${renderBarChart("chart-steps", g.days_30, {
-            valueKey: "steps", labelKey: "label",
-            color: d => (d.steps || 0) >= (d.step_goal || 8000) ? "#10b981" : "#00b4d8",
-            unit: "步",
-            tipFormatter: d => `${d.date}：${(d.steps ?? 0).toLocaleString()} 步（目標 ${(d.step_goal ?? 0).toLocaleString()}）`,
-          })}
+        <div class="grid-2" style="margin-top:14px">
+          <div class="card">
+            <div class="kpi-label">VO2 Max（最大攝氧量）歷史趨勢${esc(vo2SubMeta)}</div>
+            ${vo2ChartHtml}
+            ${vo2List.length ? `<div class="vo2-match" id="vo2-strava-match"></div>` : ""}
+          </div>
+          <div class="card">
+            <div class="kpi-label">每日步數趨勢（近 30 天）</div>
+            ${renderBarChart("chart-steps", g.days_30, {
+              valueKey: "steps", labelKey: "label",
+              color: d => (d.steps || 0) >= (d.step_goal || 8000) ? "#10b981" : "#00b4d8",
+              unit: "步",
+              tipFormatter: d => `${d.date}：${(d.steps ?? 0).toLocaleString()} 步（目標 ${(d.step_goal ?? 0).toLocaleString()}）`,
+            })}
+          </div>
         </div>
       </div>
     `;
     bindChartTips(el);
+    if (vo2List.length) {
+      const vo2Wrap = el.querySelector("#chart-vo2");
+      const matchEl = el.querySelector("#vo2-strava-match");
+      let lastMatchedDate = "";
+      const renderVo2Match = dIso => {
+        if (!matchEl || !dIso || dIso === lastMatchedDate) return;
+        lastMatchedDate = dIso;
+        ssSet("gs_vo2_date", dIso);
+        const acts = (DATA.strava && DATA.strava.calendar_by_date && DATA.strava.calendar_by_date[dIso]) || [];
+        const itemsHtml = acts.length
+          ? acts.map(a => `
+              <div class="vo2-match-item">
+                <div class="vo2-match-row">
+                  <span class="badge badge-strava">${esc(a.type)}</span>
+                  <span>${actLink(a)}${fitLink(a)}</span>
+                </div>
+                <div class="vo2-match-meta">${a.distance_km} km · ${esc(a.moving_time)} · 爬升 ${a.elevation_gain_m} m${a.avg_hr ? ` · ${Math.round(a.avg_hr)} bpm` : ""}${a.avg_watts ? ` · ${Math.round(a.avg_watts)} W` : ""}</div>
+              </div>`).join("")
+          : `<div class="vo2-match-meta">${esc(dIso)}：當日無對應 Strava 運動紀錄</div>`;
+
+        matchEl.innerHTML = `
+          ${itemsHtml}
+          <div class="vo2-match-actions">
+            <button type="button" class="btn btn-sm" id="vo2-jump-cal">${ico("calendar", "ico ico-sm")} 在日曆中檢視</button>
+            ${acts.length ? `<button type="button" class="btn btn-sm" id="vo2-jump-hist">${ico("bike", "ico ico-sm")} 在活動清單中檢視</button>` : ""}
+          </div>
+        `;
+        matchEl.querySelector("#vo2-jump-cal")?.addEventListener("click", () => {
+          saveScrollNow("health");
+          ssSet("gs_cal_month", dIso.slice(0, 7));
+          ssSet("gs_cal_date", dIso);
+          ssSet("gs_scroll_calendar", 0);
+          location.href = "index.html";
+        });
+        matchEl.querySelector("#vo2-jump-hist")?.addEventListener("click", () => {
+          saveScrollNow("health");
+          ssSet("gs_subtab_sport", "sp-history");
+          ssSet("gs_hist_year", dIso.slice(0, 4));
+          ssSet("gs_hist_month", dIso.slice(5, 7));
+          ssSet("gs_hist_q", dIso);
+          ssSet("gs_hist_page", "1");
+          ssSet("gs_scroll_sport_sp-history", 0);
+          location.href = "sport.html";
+        });
+      };
+
+      if (vo2Wrap) {
+        vo2Wrap._onSelect = (_idx, dIso) => {
+          if (dIso) renderVo2Match(dIso);
+        };
+      }
+      const savedVo2Date = ssGet("gs_vo2_date");
+      const ptsEls = vo2Wrap ? [...vo2Wrap.querySelectorAll(".svg-pt")] : [];
+      const matchPtIdx = savedVo2Date ? ptsEls.findIndex(p => p.dataset.date === savedVo2Date) : -1;
+      const initPtIdx = matchPtIdx >= 0 ? matchPtIdx : Math.max(0, ptsEls.length - 1);
+      if (vo2Wrap && typeof vo2Wrap._activateIdx === "function" && ptsEls.length) {
+        vo2Wrap._activateIdx(initPtIdx);
+      } else {
+        const fallbackDate = (savedVo2Date && vo2List.some(v => v.date === savedVo2Date))
+          ? savedVo2Date
+          : vo2List[vo2List.length - 1].date;
+        renderVo2Match(fallbackDate);
+      }
+    }
     bindSubtabs(el, [
       { id: "hl-sleep", label: "睡眠分析" },
       { id: "hl-recovery", label: "恢復與壓力" },
@@ -1275,6 +1540,8 @@
   function renderSyncPage() {
     const el = document.getElementById("page-sync");
     if (!el) return;
+    const shell = document.getElementById("app-shell");
+    const prevTop = shell ? shell.scrollTop : 0;
     const comp = DATA.completeness || {};
     const sc = comp.strava || {};
     const gc = comp.garmin || {};
@@ -1361,6 +1628,7 @@
     el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "同步"));
     el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停"));
     updateHeaderSyncBtn();
+    if (shell && prevTop > 0) shell.scrollTop = prevTop;
   }
 
   /* ---------------- Shared Init ---------------- */
@@ -1390,9 +1658,11 @@
 
     document.querySelectorAll("[data-nav]").forEach(link => {
       link.classList.toggle("active", link.dataset.nav === pageKey);
+      link.addEventListener("click", () => saveScrollNow(pageKey));
     });
 
     document.getElementById("hdr-sync-btn")?.addEventListener("click", () => {
+      saveScrollNow(pageKey);
       if (pageKey === "sync") {
         if (!SYNC_BUSY && !(AUTO_SYNC && AUTO_SYNC.active)) {
           runSyncApi("/api/sync/smart", {}, "同步");
@@ -1406,6 +1676,28 @@
     if (pageKey === "sport") renderSportPage();
     if (pageKey === "health") renderHealthPage();
     if (pageKey === "sync") renderSyncPage();
+
+    restoreScrollNow(pageKey, ACTIVE_SUBTAB);
+    const shell = document.getElementById("app-shell");
+    if (shell) {
+      let scrollTimer = null;
+      let userScrolled = false;
+      shell.addEventListener("scroll", () => {
+        userScrolled = true;
+        if (scrollTimer) return;
+        scrollTimer = setTimeout(() => {
+          scrollTimer = null;
+          saveScrollNow(pageKey);
+        }, 80);
+      }, { passive: true });
+      if (typeof requestAnimationFrame === "function") {
+        requestAnimationFrame(() => {
+          if (!userScrolled) restoreScrollNow(pageKey, ACTIVE_SUBTAB);
+        });
+      }
+    }
+    window.addEventListener?.("pagehide", () => saveScrollNow(pageKey));
+    window.addEventListener?.("beforeunload", () => saveScrollNow(pageKey));
 
     const params = new URLSearchParams(location.search || "");
     const shouldStart = pageKey === "sync" && params.get("start_sync") === "1";

@@ -468,7 +468,7 @@ body.kb-open .bottom-nav {
   font-size: 0.82rem;
   margin-bottom: 12px;
 }
-.cal-stage {
+.cal-stage, .hist-stage {
   position: relative;
   overflow: hidden;
   border-radius: 12px;
@@ -484,11 +484,18 @@ body.kb-open .bottom-nav {
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
   will-change: transform, opacity;
 }
-.cal-grid.dragging {
+.hist-pane {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+  will-change: transform, opacity;
+}
+.cal-grid.dragging, .hist-pane.dragging {
   transition: none;
   cursor: grabbing;
 }
-.cal-grid-out {
+.cal-grid-out, .hist-pane-out {
   position: absolute;
   top: 0;
   left: 0;
@@ -497,10 +504,16 @@ body.kb-open .bottom-nav {
   z-index: 1;
   animation: calSlideOut 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-.cal-grid.cal-enter {
+.cal-grid.cal-enter, .hist-pane.cal-enter {
   position: relative;
   z-index: 2;
   animation: calSlideIn 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hist-swipe-hint {
+  margin-top: 8px;
+  text-align: center;
+  font-size: 0.74rem;
+  color: var(--muted);
 }
 .cal-swipe-badge {
   position: absolute;
@@ -559,8 +572,8 @@ body.kb-open .bottom-nav {
   to { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cal-stage, .cal-grid, .cal-swipe-badge { transition: none !important; }
-  .cal-grid-out, .cal-grid.cal-enter, .cal-anim-fade { animation: none !important; }
+  .cal-stage, .hist-stage, .cal-grid, .hist-pane, .cal-swipe-badge { transition: none !important; }
+  .cal-grid-out, .hist-pane-out, .cal-grid.cal-enter, .hist-pane.cal-enter, .cal-anim-fade { animation: none !important; }
 }
 .cal-dow {
   text-align: center;
@@ -693,6 +706,39 @@ body.kb-open .bottom-nav {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 6px 10px;
+}
+.vo2-match {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--card-2);
+  border: 1px solid var(--border);
+  min-height: 76px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.vo2-match-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.vo2-match-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+.vo2-match-meta {
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.vo2-match-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 /* Tables & Mobile Cards */

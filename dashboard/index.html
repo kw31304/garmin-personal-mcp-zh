@@ -41,6 +41,9 @@ try{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.d
     </div>
   </div>
 </nav>
+<script>
+try{var _p=document.body.dataset.page,_s=sessionStorage.getItem("gs_subtab_"+_p);if(_s){var _b=document.querySelectorAll("#bottom-subtabs .subtab-btn");if(Array.prototype.some.call(_b,function(x){return x.dataset.sub===_s;}))_b.forEach(function(x){x.classList.toggle("active",x.dataset.sub===_s);});}}catch(_){}
+</script>
 
 <script src="assets/data.js"></script>
 <script src="assets/app.js"></script>
