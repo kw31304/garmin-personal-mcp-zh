@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-visual">
+<title>健康趨勢 － Garmin 健康 ＋ Strava 運動</title>
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<script>
+try{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(_){}
+</script>
+<link rel="stylesheet" href="assets/styles.css">
+</head>
+<body data-page="health">
+<div class="app-shell" id="app-shell" tabindex="-1">
+  <div class="wrap">
+    <header class="header">
+      <div class="header-inner">
+        <div class="brand">
+          <h1><span class="dot-strava"></span><span class="dot-garmin"></span> Garmin 健康 ＋ Strava 運動</h1>
+          <div class="meta-line" id="meta-line"></div>
+        </div>
+        <div class="header-controls">
+          <button class="nav-pill nav-sync-btn" id="hdr-sync-btn" type="button"><img src="icons/refresh-cw.svg" alt="" class="ico"><span>同步</span></button>
+          <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色主題" aria-label="切換主題"><img src="icons/sun.svg" alt="" class="ico"></button>
+        </div>
+      </div>
+    </header>
+
+    <main id="page-health"></main>
+  </div>
+</div>
+
+<nav class="bottom-nav" aria-label="主要分頁">
+  <div class="bottom-dock">
+    <div class="subtabs bottom-subtabs" id="bottom-subtabs" role="tablist" aria-label="子分頁"><button class="subtab-btn active" data-sub="hl-sleep">睡眠分析</button><button class="subtab-btn" data-sub="hl-recovery">恢復與壓力</button><button class="subtab-btn" data-sub="hl-body">步數與身體組成</button></div>
+    <div class="bottom-nav-inner">
+      <a class="bottom-nav-item" data-nav="calendar" href="index.html"><img src="icons/calendar.svg" alt="" class="ico"><span>訓練日曆</span></a>
+      <a class="bottom-nav-item" data-nav="sport" href="sport.html"><img src="icons/bike.svg" alt="" class="ico"><span>運動統計</span></a>
+      <a class="bottom-nav-item active" data-nav="health" href="health.html"><img src="icons/heart-pulse.svg" alt="" class="ico"><span>健康趨勢</span></a>
+      <a class="bottom-nav-item" data-nav="sync" href="sync.html"><img src="icons/database.svg" alt="" class="ico"><span>資料完整度</span></a>
+    </div>
+  </div>
+</nav>
+
+<script src="assets/data.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

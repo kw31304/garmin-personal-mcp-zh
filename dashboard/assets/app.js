@@ -1,0 +1,1420 @@
+/* Garmin + Strava Multi-Page Dashboard Client */
+(() => {
+  const DATA = window.DASHBOARD_DATA || { strava: {}, garmin: {}, completeness: {} };
+
+  const SPORT_COLORS = {
+    Ride: "#fc5200",
+    VirtualRide: "#fb923c",
+    GravelRide: "#f59e0b",
+    Run: "#10b981",
+    TrailRun: "#34d399",
+    WeightTraining: "#818cf8",
+    Swim: "#00b4d8",
+    Hike: "#a3e635",
+    Other: "#94a3b8",
+  };
+
+  function esc(v) {
+    if (v === null || v === undefined) return "";
+    return String(v).replace(/[&<>"']/g, c => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+
+  function ico(name, cls = "ico") {
+    return `<img src="icons/${esc(name)}.svg" alt="" class="${esc(cls)}" />`;
+  }
+
+  function fmtVal(v, suffix = "") {
+    if (v === null || v === undefined || Number.isNaN(v)) {
+      return '<span style="color:var(--muted)">尚無資料</span>';
+    }
+    return `${esc(v)}${suffix ? `<span class="kpi-unit">${esc(suffix)}</span>` : ""}`;
+  }
+
+  function sportColor(sp) {
+    return SPORT_COLORS[sp] || "#64748b";
+  }
+
+  function actLink(a, label) {
+    if (!a) return "";
+    const text = label !== undefined ? label : (a.name || a.activity_id || "");
+    const href = a.url || (a.activity_id ? `https://www.strava.com/activities/${a.activity_id}` : "");
+    if (!href) return esc(text);
+    return `<a class="act-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}${ico("external-link", "ico-raw")}</a>`;
+  }
+
+  function fitLink(a) {
+    if (!a) return "";
+    const href = a.export_original_url || (a.activity_id ? `https://www.strava.com/activities/${a.activity_id}/export_original` : "");
+    if (!href) return "";
+    return `<a class="fit-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="從 Strava 下載原始 .fit 檔（需登入 Strava）">${ico("download", "ico-raw")}.fit</a>`;
+  }
+
+  /* ---------------- Theme Toggle ---------------- */
+  function getTheme() {
+    return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  }
+
+  function applyTheme(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("gs_theme", t); } catch (_) {}
+    const btn = document.getElementById("theme-toggle");
+    if (btn) {
+      btn.innerHTML = ico(t === "dark" ? "sun" : "moon");
+      btn.title = t === "dark" ? "切換為淺色主題" : "切換為深色主題";
+      btn.setAttribute("aria-label", btn.title);
+    }
+  }
+
+  function initTheme() {
+    applyTheme(getTheme());
+    document.getElementById("theme-toggle")?.addEventListener("click", () => {
+      applyTheme(getTheme() === "dark" ? "light" : "dark");
+    });
+  }
+
+  /* ---------------- SVG Charts (Click + Mouse/Touch Drag Scrub) ---------------- */
+  function renderBarChart(containerId, items, opts) {
+    const { valueKey, labelKey, color, unit, tipFormatter } = opts;
+    const W = 560, H = 195, padL = 34, padR = 10, padT = 16, padB = 28;
+    const cw = W - padL - padR, ch = H - padT - padB;
+    const vals = items.map(d => Number(d[valueKey] || 0));
+    const maxVal = Math.max(...vals, 1);
+    const bw = cw / Math.max(items.length, 1);
+    const barW = Math.max(4, bw * 0.64);
+
+    const gridLines = [0, 0.5, 1].map(f => {
+      const y = padT + ch * (1 - f);
+      const v = Math.round(maxVal * f * 10) / 10;
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--grid-line)" />` +
+             `<text x="${padL - 5}" y="${y + 3}" text-anchor="end" fill="var(--muted)" font-size="10">${v}</text>`;
+    }).join("");
+
+    const bars = items.map((d, i) => {
+      const v = Number(d[valueKey] || 0);
+      const bh = (v / maxVal) * ch;
+      const cx = padL + i * bw + bw / 2;
+      const x = padL + i * bw + (bw - barW) / 2;
+      const y = padT + ch - bh;
+      const fill = typeof color === "function" ? color(d) : color;
+      const showLbl = items.length <= 14 || i % Math.ceil(items.length / 7) === 0 || i === items.length - 1;
+      const tip = esc(tipFormatter ? tipFormatter(d) : `${d[labelKey]}：${v} ${unit}`);
+      return `<g class="svg-pt" data-idx="${i}" data-x="${cx.toFixed(1)}" data-tip="${tip}">` +
+             `<rect x="${(padL + i * bw).toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${ch}" fill="transparent" />` +
+             `<rect class="bar-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(bh, v > 0 ? 2 : 0).toFixed(1)}" rx="3" fill="${fill}" opacity="0.9" />` +
+             (showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="9.5">${esc(d[labelKey])}</text>` : "") +
+             `</g>`;
+    }).join("");
+
+    return `<div class="chart-wrap" id="${containerId}">
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="bar" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
+        ${gridLines}
+        <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
+        ${bars}
+      </svg>
+      <div class="chart-tip">點選或左右拖曳圖表查看數值</div>
+    </div>`;
+  }
+
+  function renderLineChart(containerId, items, seriesList, unit) {
+    const W = 560, H = 195, padL = 36, padR = 12, padT = 16, padB = 28;
+    const cw = W - padL - padR, ch = H - padT - padB;
+    const allVals = [];
+    items.forEach(d => seriesList.forEach(s => {
+      if (d[s.key] !== null && d[s.key] !== undefined) allVals.push(Number(d[s.key]));
+    }));
+    if (!allVals.length) return `<div class="empty-note">尚無資料</div>`;
+
+    let minV = Math.min(...allVals);
+    let maxV = Math.max(...allVals);
+    if (minV === maxV) { minV -= 5; maxV += 5; }
+    const span = maxV - minV;
+    const yMin = Math.max(0, Math.floor(minV - span * 0.12));
+    const yMax = Math.ceil(maxV + span * 0.12);
+
+    const mapX = i => padL + (items.length <= 1 ? cw / 2 : (i / (items.length - 1)) * cw);
+    const mapY = v => padT + ch - ((v - yMin) / Math.max(yMax - yMin, 1)) * ch;
+
+    const gridLines = [0, 0.5, 1].map(f => {
+      const val = Math.round((yMin + (yMax - yMin) * f) * 10) / 10;
+      const y = padT + ch * (1 - f);
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--grid-line)" />` +
+             `<text x="${padL - 5}" y="${y + 3}" text-anchor="end" fill="var(--muted)" font-size="10">${val}</text>`;
+    }).join("");
+
+    const paths = seriesList.map(s => {
+      const pts = items.map((d, i) => d[s.key] !== null && d[s.key] !== undefined ? [mapX(i), mapY(Number(d[s.key]))] : null);
+      let dAttr = "", started = false;
+      pts.forEach(p => {
+        if (!p) { started = false; return; }
+        dAttr += (started ? " L " : "M ") + `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
+        started = true;
+      });
+      const dots = pts.map(p => p ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.6" fill="${s.color}" />` : "").join("");
+      return `<path d="${dAttr}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />${dots}`;
+    }).join("");
+
+    const hitW = cw / Math.max(items.length, 1);
+    const hitTargets = items.map((d, i) => {
+      const x = mapX(i);
+      const parts = seriesList.map(s => `${s.label}: ${d[s.key] ?? "無"}`).join(" ｜ ");
+      const showLbl = i === 0 || i === Math.floor(items.length / 2) || i === items.length - 1 || i % 7 === 0;
+      const rings = seriesList.map(s => {
+        const raw = d[s.key];
+        if (raw === null || raw === undefined) return "";
+        return `<circle class="pt-ring" cx="${x.toFixed(1)}" cy="${mapY(Number(raw)).toFixed(1)}" r="5" fill="var(--card)" stroke="${s.color}" stroke-width="2.4" />`;
+      }).join("");
+      return `<g class="svg-pt" data-idx="${i}" data-x="${x.toFixed(1)}" data-tip="${esc(d.date)}：${esc(parts)} ${esc(unit)}">` +
+             `<rect x="${(x - hitW / 2).toFixed(1)}" y="${padT}" width="${hitW.toFixed(1)}" height="${ch}" fill="transparent" />` +
+             rings +
+             (showLbl ? `<text x="${x.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="9.5">${esc(d.label)}</text>` : "") +
+             `</g>`;
+    }).join("");
+
+    return `<div class="chart-wrap" id="${containerId}">
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="line" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
+        ${gridLines}
+        <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
+        ${paths}
+        ${hitTargets}
+      </svg>
+      <div class="chart-tip">點選或左右拖曳圖表查看數值</div>
+    </div>`;
+  }
+
+  function bindChartTips(root) {
+    root.querySelectorAll(".chart-wrap").forEach(wrap => {
+      const tipEl = wrap.querySelector(".chart-tip");
+      const svg = wrap.querySelector(".chart-svg");
+      if (tipEl && svg) {
+        const pts = [...svg.querySelectorAll(".svg-pt")];
+        const guide = svg.querySelector(".chart-guide");
+        const count = Number(svg.dataset.count || pts.length || 0);
+        const W = Number(svg.dataset.w || 560);
+        const padL = Number(svg.dataset.padL || 34);
+        const padR = Number(svg.dataset.padR || 10);
+        const cw = Math.max(W - padL - padR, 1);
+        const mode = svg.dataset.mode || "bar";
+
+        const activateIdx = idx => {
+          if (!pts.length) return;
+          const clamped = Math.max(0, Math.min(pts.length - 1, idx));
+          const pt = pts[clamped];
+          svg.classList.add("has-active");
+          pts.forEach((p, k) => p.classList.toggle("active", k === clamped));
+          if (guide && pt.dataset.x) {
+            guide.setAttribute("x1", pt.dataset.x);
+            guide.setAttribute("x2", pt.dataset.x);
+            guide.setAttribute("visibility", "visible");
+          }
+          tipEl.textContent = pt.dataset.tip || "";
+        };
+
+        const idxFromClientX = clientX => {
+          if (!svg.getBoundingClientRect || !count) return 0;
+          const rect = svg.getBoundingClientRect();
+          if (!rect.width) return 0;
+          const svgX = ((clientX - rect.left) / rect.width) * W;
+          const ratio = (svgX - padL) / cw;
+          if (mode === "line") {
+            return count <= 1 ? 0 : Math.round(ratio * (count - 1));
+          }
+          return Math.floor(ratio * count);
+        };
+
+        pts.forEach((pt, idx) => {
+          pt.addEventListener("click", () => activateIdx(idx));
+        });
+
+        let mouseDown = false;
+        svg.addEventListener("pointerdown", e => {
+          if (e.pointerType === "touch") return;
+          mouseDown = true;
+          activateIdx(idxFromClientX(e.clientX));
+        });
+        svg.addEventListener("pointermove", e => {
+          if (e.pointerType === "touch") return;
+          if (mouseDown || e.pointerType === "mouse") {
+            activateIdx(idxFromClientX(e.clientX));
+          }
+        });
+        const stopMouse = () => { mouseDown = false; };
+        svg.addEventListener("pointerup", stopMouse);
+        svg.addEventListener("pointercancel", stopMouse);
+        svg.addEventListener("pointerleave", stopMouse);
+
+        let touchStartX = 0, touchStartY = 0, touchScrubbing = false;
+        svg.addEventListener("touchstart", e => {
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          touchStartX = t.clientX;
+          touchStartY = t.clientY;
+          touchScrubbing = false;
+          activateIdx(idxFromClientX(t.clientX));
+        }, { passive: true });
+        svg.addEventListener("touchmove", e => {
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          const dx = t.clientX - touchStartX;
+          const dy = t.clientY - touchStartY;
+          if (!touchScrubbing && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+            touchScrubbing = true;
+          }
+          if (touchScrubbing) {
+            if (e.cancelable) e.preventDefault();
+            activateIdx(idxFromClientX(t.clientX));
+          }
+        }, { passive: false });
+        svg.addEventListener("touchend", () => { touchScrubbing = false; }, { passive: true });
+      }
+
+      const ratioBar = wrap.querySelector(".ratio-bar");
+      if (tipEl && ratioBar) {
+        const segs = [...ratioBar.querySelectorAll(".ratio-seg")];
+        const selectSeg = seg => {
+          if (!seg) return;
+          ratioBar.classList.add("has-active");
+          segs.forEach(s => s.classList.toggle("active", s === seg));
+          tipEl.textContent = seg.dataset.tip || "";
+        };
+        const segAtClientX = clientX => {
+          if (!ratioBar.getBoundingClientRect) return segs[0];
+          const rect = ratioBar.getBoundingClientRect();
+          if (!rect.width) return segs[0];
+          const pct = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+          let acc = 0;
+          for (const s of segs) {
+            acc += Number(s.dataset.pct || 0);
+            if (pct <= acc) return s;
+          }
+          return segs[segs.length - 1];
+        };
+        segs.forEach(seg => seg.addEventListener("click", () => selectSeg(seg)));
+        let rMouseDown = false;
+        ratioBar.addEventListener("pointerdown", e => {
+          if (e.pointerType === "touch") return;
+          rMouseDown = true;
+          selectSeg(segAtClientX(e.clientX));
+        });
+        ratioBar.addEventListener("pointermove", e => {
+          if (e.pointerType === "touch") return;
+          if (rMouseDown || e.pointerType === "mouse") selectSeg(segAtClientX(e.clientX));
+        });
+        ratioBar.addEventListener("pointerup", () => { rMouseDown = false; });
+        ratioBar.addEventListener("pointerleave", () => { rMouseDown = false; });
+        let rStartX = 0, rStartY = 0, rScrub = false;
+        ratioBar.addEventListener("touchstart", e => {
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          rStartX = t.clientX;
+          rStartY = t.clientY;
+          rScrub = false;
+          selectSeg(segAtClientX(t.clientX));
+        }, { passive: true });
+        ratioBar.addEventListener("touchmove", e => {
+          const t = e.touches && e.touches[0];
+          if (!t) return;
+          const dx = t.clientX - rStartX, dy = t.clientY - rStartY;
+          if (!rScrub && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) rScrub = true;
+          if (rScrub) {
+            if (e.cancelable) e.preventDefault();
+            selectSeg(segAtClientX(t.clientX));
+          }
+        }, { passive: false });
+      }
+    });
+  }
+
+  function bindSubtabs(contentRoot, tabs) {
+    const dockSlot = document.getElementById("bottom-subtabs");
+    const tabHost = dockSlot || contentRoot;
+    if (dockSlot && Array.isArray(tabs)) {
+      dockSlot.innerHTML = tabs.map((t, i) =>
+        `<button class="subtab-btn${i === 0 ? " active" : ""}" data-sub="${esc(t.id)}">${esc(t.label)}</button>`
+      ).join("");
+    }
+    tabHost.querySelectorAll(".subtab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.sub;
+        tabHost.querySelectorAll(".subtab-btn").forEach(b => b.classList.toggle("active", b === btn));
+        contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${target}`));
+        const shell = document.getElementById("app-shell");
+        if (shell) shell.scrollTop = 0;
+      });
+    });
+  }
+
+  /* ---------------- Page 1: Training Calendar ---------------- */
+  let CAL_MONTH = null;
+  let CAL_SELECTED_DATE = null;
+
+  function buildMonthOptions() {
+    const s = DATA.strava || {};
+    const gc = (DATA.completeness && DATA.completeness.garmin) || {};
+    const candidates = [s.earliest_date, gc.earliest_date, s.latest_date, gc.latest_date].filter(Boolean).sort();
+    const minYm = candidates.length ? candidates[0].slice(0, 7) : new Date().toISOString().slice(0, 7);
+    const maxYm = candidates.length ? candidates[candidates.length - 1].slice(0, 7) : minYm;
+    const out = [];
+    let [y, m] = minYm.split("-").map(Number);
+    const [ey, em] = maxYm.split("-").map(Number);
+    while (y < ey || (y === ey && m <= em)) {
+      out.push(`${y}-${String(m).padStart(2, "0")}`);
+      m += 1;
+      if (m === 13) { m = 1; y += 1; }
+    }
+    return out.reverse();
+  }
+
+  function renderCalendarPage(anim) {
+    const el = document.getElementById("page-calendar");
+    if (!el) return;
+    const actsByDate = (DATA.strava && DATA.strava.calendar_by_date) || {};
+    const healthByDate = (DATA.garmin && DATA.garmin.calendar_health) || {};
+    const months = buildMonthOptions();
+    if (!CAL_MONTH || !months.includes(CAL_MONTH)) {
+      CAL_MONTH = months[0] || new Date().toISOString().slice(0, 7);
+    }
+    if (!CAL_SELECTED_DATE || !CAL_SELECTED_DATE.startsWith(CAL_MONTH)) {
+      const mDates = Object.keys(actsByDate).filter(d => d.startsWith(CAL_MONTH)).sort();
+      const hDates = Object.keys(healthByDate).filter(d => d.startsWith(CAL_MONTH)).sort();
+      CAL_SELECTED_DATE = mDates.length ? mDates[mDates.length - 1]
+        : (hDates.length ? hDates[hDates.length - 1] : `${CAL_MONTH}-01`);
+    }
+
+    const [yr, mo] = CAL_MONTH.split("-").map(Number);
+    const firstDay = new Date(yr, mo - 1, 1);
+    const daysInMonth = new Date(yr, mo, 0).getDate();
+    const startOffset = (firstDay.getDay() + 6) % 7;
+    const todayIso = new Date().toISOString().slice(0, 10);
+
+    let mActs = 0, mSec = 0, mKm = 0, mElev = 0;
+    const mSleep = [], mHrv = [], mRhr = [], mSteps = [];
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dIso = `${CAL_MONTH}-${String(d).padStart(2, "0")}`;
+      (actsByDate[dIso] || []).forEach(a => {
+        mActs += 1;
+        mSec += Number(a.moving_seconds || 0);
+        mKm += Number(a.distance_km || 0);
+        mElev += Number(a.elevation_gain_m || 0);
+      });
+      const h = healthByDate[dIso];
+      if (h) {
+        if (h.sl_h !== undefined) mSleep.push(h.sl_h);
+        if (h.hrv !== undefined) mHrv.push(h.hrv);
+        if (h.rhr !== undefined) mRhr.push(h.rhr);
+        if (h.steps !== undefined) mSteps.push(h.steps);
+      }
+    }
+    const avg = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length) : null;
+    const mSleepAvg = avg(mSleep), mHrvAvg = avg(mHrv), mRhrAvg = avg(mRhr), mStepsAvg = avg(mSteps);
+
+    const monthOpts = months.map(ym => `<option value="${ym}" ${ym === CAL_MONTH ? "selected" : ""}>${ym.replace("-", " 年 ")} 月</option>`).join("");
+    const curIdx = months.indexOf(CAL_MONTH);
+
+    const dowHeaders = ["一", "二", "三", "四", "五", "六", "日"].map(w => `<div class="cal-dow">週${w}</div>`).join("");
+    let cellsHtml = "";
+    for (let i = 0; i < startOffset; i++) cellsHtml += `<div class="cal-cell empty"></div>`;
+    for (let d = 1; d <= daysInMonth; d++) {
+      const dIso = `${CAL_MONTH}-${String(d).padStart(2, "0")}`;
+      const list = actsByDate[dIso] || [];
+      const h = healthByDate[dIso] || null;
+      const isSel = dIso === CAL_SELECTED_DATE;
+      const isToday = dIso === todayIso;
+
+      const pills = list.slice(0, 2).map(a =>
+        `<div class="cal-w-pill" style="background:${sportColor(a.type)}" title="${esc(a.name)}">${a.distance_km > 0 ? `${a.distance_km}k` : esc(a.type)}</div>`
+      ).join("") + (list.length > 2 ? `<div class="cal-w-pill" style="background:#475569">+${list.length - 2}</div>` : "");
+
+      const hBadges = h ? [
+        h.sl_h !== undefined ? `<span style="color:#6366f1">${h.sl_h.toFixed(1)}h</span>` : "",
+        h.hrv !== undefined ? `<span style="color:#10b981">${h.hrv}ms</span>` : "",
+        h.rhr !== undefined && h.hrv === undefined ? `<span style="color:#f43f5e">${h.rhr}♥</span>` : "",
+      ].filter(Boolean).join(" ") : "";
+
+      const dots = [
+        ...list.slice(0, 3).map(a => `<span class="cal-dot" style="background:${sportColor(a.type)}"></span>`),
+        h && h.sl_h !== undefined ? `<span class="cal-dot" style="background:#818cf8"></span>` : "",
+        h && h.hrv !== undefined ? `<span class="cal-dot" style="background:#10b981"></span>` : "",
+      ].join("");
+
+      cellsHtml += `
+        <div class="cal-cell ${isSel ? "selected" : ""} ${isToday ? "today" : ""}" data-date="${dIso}">
+          <div class="cal-day-head"><span class="cal-day-num">${d}</span></div>
+          ${pills}
+          <div class="cal-h-row">${hBadges}</div>
+          <div class="cal-dots">${dots}</div>
+        </div>`;
+    }
+
+    function buildDetailHtml(dIso) {
+      const selActs = actsByDate[dIso] || [];
+      const selHealth = healthByDate[dIso] || null;
+      const selObj = new Date(dIso + "T00:00:00");
+      const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+      const selTitle = `${dIso}（週${weekdays[selObj.getDay()]}）`;
+
+      const selActsHtml = selActs.length
+        ? selActs.map(a => `
+            <div class="act-card" style="margin-bottom:8px">
+              <div class="act-card-top">
+                <span class="badge badge-strava">${esc(a.type)}</span>
+                <span style="font-size:0.78rem;color:var(--muted)">${esc((a.start_date_local || "").slice(11, 16))}</span>
+              </div>
+              <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
+              <div class="act-card-metrics">
+                <div>距離<strong>${a.distance_km} km</strong></div>
+                <div>時間<strong>${esc(a.moving_time)}</strong></div>
+                <div>爬升<strong>${a.elevation_gain_m} m</strong></div>
+                <div>均心<strong>${a.avg_hr ? Math.round(a.avg_hr) + " bpm" : "—"}</strong></div>
+                <div>均功<strong>${a.avg_watts ? Math.round(a.avg_watts) + " W" : "—"}</strong></div>
+                <div>均速<strong>${a.avg_speed_kmh ? a.avg_speed_kmh + " km/h" : "—"}</strong></div>
+              </div>
+            </div>`).join("")
+        : `<div class="empty-note">當日無 Strava 運動紀錄（休息日）</div>`;
+
+      const selHealthHtml = selHealth ? `
+        <div class="health-chips">
+          <div class="health-chip">睡眠時長<strong>${selHealth.sl_h !== undefined ? `${selHealth.sl_h} hr` : "—"}</strong></div>
+          <div class="health-chip">睡眠分數<strong>${selHealth.sl_sc !== undefined ? `${selHealth.sl_sc} 分` : "—"}</strong></div>
+          <div class="health-chip">夜間 HRV<strong>${selHealth.hrv !== undefined ? `${selHealth.hrv} ms` : "—"}</strong></div>
+          <div class="health-chip">Body Battery<strong>${selHealth.bb_h !== undefined ? `${selHealth.bb_l}–${selHealth.bb_h}` : "—"}</strong></div>
+          <div class="health-chip">靜止心率<strong>${selHealth.rhr !== undefined ? `${selHealth.rhr} bpm` : "—"}</strong></div>
+          <div class="health-chip">平均壓力<strong>${selHealth.st !== undefined ? selHealth.st : "—"}</strong></div>
+          <div class="health-chip">步數<strong>${selHealth.steps !== undefined ? selHealth.steps.toLocaleString() : "—"}</strong></div>
+          <div class="health-chip">飲水<strong>${selHealth.hyd !== undefined ? `${selHealth.hyd} ml` : "—"}</strong></div>
+          <div class="health-chip">體重 / VO2<strong>${selHealth.wt !== undefined ? `${selHealth.wt} kg` : "—"} / ${selHealth.vo2 !== undefined ? selHealth.vo2 : "—"}</strong></div>
+        </div>` : `<div class="empty-note">當日無 Garmin 健康紀錄</div>`;
+
+      return `
+        <div style="font-weight:700;font-size:0.95rem;margin-bottom:10px;display:flex;align-items:center;gap:6px">${ico("calendar")} ${esc(selTitle)}</div>
+        <div class="grid-2">
+          <div>
+            <div class="kpi-label">Strava 運動紀錄</div>
+            ${selActsHtml}
+          </div>
+          <div>
+            <div class="kpi-label">Garmin 健康與恢復</div>
+            ${selHealthHtml}
+          </div>
+        </div>`;
+    }
+
+    const transDir = anim && anim.dir;
+    const enterStyle = transDir
+      ? `--enter-x:${transDir === "prev" ? "-30%" : "30%"}`
+      : "";
+    const enterCls = transDir ? " cal-enter" : "";
+    const fadeCls = transDir ? " cal-anim-fade" : "";
+    const outHtml = (anim && anim.prevHtml)
+      ? `<div class="cal-grid cal-grid-out" style="--from-x:${Number(anim.fromOffset || 0).toFixed(1)}px;--from-op:${Number(anim.fromOpacity ?? 0.92).toFixed(2)};--exit-x:${transDir === "prev" ? "36%" : "-36%"}">${anim.prevHtml}</div>`
+      : "";
+
+    el.innerHTML = `
+      <div class="section-title">訓練日曆（Garmin 健康 ＋ Strava 運動）<span class="section-sub">點擊日期查看詳情 ｜ 左右拖曳或滑動切換月份</span></div>
+      <div class="card">
+        <div class="cal-toolbar">
+          <div class="cal-nav">
+            <button class="btn btn-sm" id="cal-prev" ${curIdx >= months.length - 1 ? "disabled" : ""} aria-label="上個月">${ico("chevron-left")}</button>
+            <select class="input-ctl" id="cal-month-sel" style="min-height:34px;padding:4px 8px">${monthOpts}</select>
+            <button class="btn btn-sm" id="cal-next" ${curIdx <= 0 ? "disabled" : ""} aria-label="下個月">${ico("chevron-right")}</button>
+            <button class="btn btn-sm" id="cal-latest">最新</button>
+          </div>
+          <div style="display:flex;gap:10px;font-size:0.74rem;color:var(--muted)">
+            <span><span class="cal-dot" style="background:var(--strava)"></span> 騎乘</span>
+            <span><span class="cal-dot" style="background:var(--green)"></span> 跑步/HRV</span>
+            <span><span class="cal-dot" style="background:#818cf8"></span> 睡眠</span>
+          </div>
+        </div>
+
+        <div class="cal-summary${fadeCls}">
+          <span><strong style="color:var(--strava)">Strava 本月</strong>：${mActs} 次 ｜ ${(mSec / 3600).toFixed(1)} 小時 ｜ ${mKm.toFixed(1)} km ｜ 爬升 ${Math.round(mElev).toLocaleString()} m</span>
+          <span><strong style="color:var(--garmin)">Garmin 月均</strong>：睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} ｜ HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} ｜ 靜止心率 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} ｜ 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"}</span>
+        </div>
+
+        <div class="cal-stage" id="cal-stage">
+          ${outHtml}
+          <div class="cal-grid${enterCls}" id="cal-grid-active" style="${enterStyle}">${dowHeaders}${cellsHtml}</div>
+          <div class="cal-swipe-badge" id="cal-swipe-badge"></div>
+        </div>
+
+        <div class="cal-detail${fadeCls}" id="cal-detail">${buildDetailHtml(CAL_SELECTED_DATE)}</div>
+      </div>
+    `;
+
+    const calStage = el.querySelector("#cal-stage");
+    const calGrid = el.querySelector("#cal-grid-active");
+    const swipeBadge = el.querySelector("#cal-swipe-badge");
+
+    if (anim && calStage && calGrid) {
+      const prevH = Number(anim.prevHeight || 0);
+      const nextH = calGrid.offsetHeight || 0;
+      if (prevH > 0 && nextH > 0 && prevH !== nextH) {
+        calStage.style.height = `${prevH}px`;
+        void calStage.offsetHeight;
+        calStage.style.height = `${nextH}px`;
+      }
+      setTimeout(() => {
+        calStage.querySelectorAll(".cal-grid-out").forEach(n => n.remove?.());
+        calGrid.classList.remove("cal-enter");
+        calStage.style.height = "";
+      }, 280);
+    }
+
+    const selectDateInPlace = dIso => {
+      if (!dIso || dIso === CAL_SELECTED_DATE) return;
+      CAL_SELECTED_DATE = dIso;
+      el.querySelectorAll(".cal-cell[data-date]").forEach(c => {
+        c.classList.toggle("selected", c.dataset.date === dIso);
+      });
+      const detailEl = el.querySelector("#cal-detail");
+      if (detailEl) detailEl.innerHTML = buildDetailHtml(dIso);
+    };
+
+    const goMonth = (deltaIdx, dragMeta) => {
+      const next = curIdx + deltaIdx;
+      if (next >= 0 && next < months.length) {
+        const dir = deltaIdx > 0 ? "prev" : "next";
+        const prevHtml = calGrid ? calGrid.innerHTML : "";
+        const prevHeight = calGrid ? (calGrid.offsetHeight || 0) : 0;
+        CAL_MONTH = months[next];
+        renderCalendarPage({
+          dir,
+          fromOffset: dragMeta ? dragMeta.offset : 0,
+          fromOpacity: dragMeta ? dragMeta.opacity : 0.92,
+          prevHtml,
+          prevHeight,
+        });
+        return true;
+      }
+      return false;
+    };
+
+    el.querySelector("#cal-prev")?.addEventListener("click", () => goMonth(1));
+    el.querySelector("#cal-next")?.addEventListener("click", () => goMonth(-1));
+    el.querySelector("#cal-latest")?.addEventListener("click", () => {
+      if (CAL_MONTH === months[0]) return;
+      const prevHtml = calGrid ? calGrid.innerHTML : "";
+      const prevHeight = calGrid ? (calGrid.offsetHeight || 0) : 0;
+      CAL_MONTH = months[0];
+      CAL_SELECTED_DATE = null;
+      renderCalendarPage({ dir: "next", fromOffset: 0, fromOpacity: 0.92, prevHtml, prevHeight });
+    });
+    el.querySelector("#cal-month-sel")?.addEventListener("change", e => {
+      const nextYm = e.target.value;
+      const nextIdx = months.indexOf(nextYm);
+      const dir = nextIdx > curIdx ? "prev" : "next";
+      const prevHtml = calGrid ? calGrid.innerHTML : "";
+      const prevHeight = calGrid ? (calGrid.offsetHeight || 0) : 0;
+      CAL_MONTH = nextYm;
+      renderCalendarPage({ dir, fromOffset: 0, fromOpacity: 0.92, prevHtml, prevHeight });
+    });
+
+    let suppressNextClick = false;
+    el.querySelectorAll(".cal-cell[data-date]").forEach(cell => {
+      cell.addEventListener("click", () => {
+        if (suppressNextClick) { suppressNextClick = false; return; }
+        selectDateInPlace(cell.dataset.date);
+      });
+    });
+
+    if (calGrid) {
+      let dragActive = false, dragMode = "", startX = 0, startY = 0, lastDx = 0, lastOffset = 0, lastOp = 1;
+      const hideBadge = () => {
+        if (!swipeBadge) return;
+        swipeBadge.className = "cal-swipe-badge";
+        swipeBadge.textContent = "";
+      };
+      const showBadge = dx => {
+        if (!swipeBadge || Math.abs(dx) < 20) { hideBadge(); return; }
+        const isPrev = dx > 0;
+        const targetIdx = isPrev ? curIdx + 1 : curIdx - 1;
+        const valid = targetIdx >= 0 && targetIdx < months.length;
+        const sideCls = isPrev ? "left" : "right";
+        const ymLabel = valid
+          ? (isPrev ? `◀ ${months[targetIdx].replace("-", " 年 ")} 月` : `${months[targetIdx].replace("-", " 年 ")} 月 ▶`)
+          : (isPrev ? "已是最早月份" : "已是最新月份");
+        swipeBadge.textContent = ymLabel;
+        swipeBadge.className = `cal-swipe-badge show ${sideCls}${valid ? "" : " edge"}`;
+      };
+      const onStart = (x, y) => {
+        dragActive = true;
+        dragMode = "";
+        startX = x;
+        startY = y;
+        lastDx = 0;
+        lastOffset = 0;
+        lastOp = 1;
+      };
+      const onMove = (x, y, e) => {
+        if (!dragActive) return;
+        const dx = x - startX;
+        const dy = y - startY;
+        if (!dragMode) {
+          if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+            dragMode = "swipe";
+            calGrid.classList.add("dragging");
+          } else if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
+            dragActive = false;
+            return;
+          }
+        }
+        if (dragMode === "swipe") {
+          if (e && e.cancelable) e.preventDefault();
+          lastDx = dx;
+          const canMove = (dx > 0 && curIdx < months.length - 1) || (dx < 0 && curIdx > 0);
+          lastOffset = canMove ? Math.max(-96, Math.min(96, dx * 0.52)) : Math.max(-32, Math.min(32, dx * 0.16));
+          lastOp = canMove ? Math.max(0.68, 1 - Math.abs(lastOffset) / 280) : 0.9;
+          calGrid.style.transform = `translateX(${lastOffset.toFixed(1)}px)`;
+          calGrid.style.opacity = lastOp.toFixed(2);
+          showBadge(dx);
+        }
+      };
+      const onEnd = () => {
+        if (!dragActive && dragMode !== "swipe") return;
+        const wasSwipe = dragMode === "swipe";
+        const dx = lastDx;
+        const snapMeta = { offset: lastOffset, opacity: lastOp };
+        dragActive = false;
+        dragMode = "";
+        calGrid.classList.remove("dragging");
+        hideBadge();
+        if (wasSwipe) {
+          suppressNextClick = true;
+          setTimeout(() => { suppressNextClick = false; }, 60);
+          const switched = dx > 48 ? goMonth(1, snapMeta) : (dx < -48 ? goMonth(-1, snapMeta) : false);
+          if (!switched) {
+            calGrid.style.transform = "";
+            calGrid.style.opacity = "";
+          }
+        }
+      };
+
+      calGrid.addEventListener("pointerdown", e => {
+        if (e.pointerType === "touch") return;
+        if (e.button !== 0) return;
+        onStart(e.clientX, e.clientY);
+      });
+      calGrid.addEventListener("pointermove", e => {
+        if (e.pointerType === "touch") return;
+        onMove(e.clientX, e.clientY, e);
+      });
+      calGrid.addEventListener("pointerup", onEnd);
+      calGrid.addEventListener("pointercancel", onEnd);
+      calGrid.addEventListener("pointerleave", onEnd);
+
+      calGrid.addEventListener("touchstart", e => {
+        const t = e.touches && e.touches[0];
+        if (t) onStart(t.clientX, t.clientY);
+      }, { passive: true });
+      calGrid.addEventListener("touchmove", e => {
+        const t = e.touches && e.touches[0];
+        if (t) onMove(t.clientX, t.clientY, e);
+      }, { passive: false });
+      calGrid.addEventListener("touchend", onEnd, { passive: true });
+      calGrid.addEventListener("touchcancel", onEnd, { passive: true });
+    }
+  }
+
+  /* ---------------- Page 2: Sport (with Level-2 Sub-Tabs) ---------------- */
+  const _NOW = new Date();
+  const CUR_YEAR = String(_NOW.getFullYear());
+  const CUR_MONTH = String(_NOW.getMonth() + 1).padStart(2, "0");
+  let HIST_YEAR = CUR_YEAR;
+  let HIST_MONTH = CUR_MONTH;
+  let HIST_QUERY = "";
+  let HIST_PAGE = 1;
+  const HIST_PAGE_SIZE = 10;
+
+  function getAllStravaActivities() {
+    const byDate = (DATA.strava && DATA.strava.calendar_by_date) || {};
+    const list = Object.values(byDate).flat();
+    if (!list.length) return (DATA.strava && DATA.strava.recent_10) || [];
+    list.sort((a, b) => (b.start_date_local || b.date || "").localeCompare(a.start_date_local || a.date || ""));
+    return list;
+  }
+
+  function buildPageTokens(cur, total) {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const keep = new Set([1, 2, total - 1, total, cur - 1, cur, cur + 1].filter(p => p >= 1 && p <= total));
+    const sorted = [...keep].sort((a, b) => a - b);
+    const tokens = [];
+    for (let i = 0; i < sorted.length; i++) {
+      if (i > 0 && sorted[i] - sorted[i - 1] > 1) tokens.push("...");
+      tokens.push(sorted[i]);
+    }
+    return tokens;
+  }
+
+  function renderHistoryList() {
+    const sumEl = document.getElementById("hist-summary");
+    const listEl = document.getElementById("hist-list");
+    if (!sumEl || !listEl) return;
+
+    const all = getAllStravaActivities();
+    const q = HIST_QUERY.trim().toLowerCase();
+    const filtered = all.filter(a => {
+      const d = a.date || "";
+      if (HIST_YEAR && !d.startsWith(HIST_YEAR)) return false;
+      if (HIST_MONTH && d.slice(5, 7) !== HIST_MONTH) return false;
+      if (q) {
+        const hay = `${a.name || ""} ${a.type || ""} ${d}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const totalPages = Math.max(1, Math.ceil(filtered.length / HIST_PAGE_SIZE));
+    if (HIST_PAGE > totalPages) HIST_PAGE = totalPages;
+    if (HIST_PAGE < 1) HIST_PAGE = 1;
+    const startIdx = (HIST_PAGE - 1) * HIST_PAGE_SIZE;
+    const shown = filtered.slice(startIdx, startIdx + HIST_PAGE_SIZE);
+
+    const totSec = filtered.reduce((acc, a) => acc + Number(a.moving_seconds || 0), 0);
+    const totKm = filtered.reduce((acc, a) => acc + Number(a.distance_km || 0), 0);
+    const totElev = filtered.reduce((acc, a) => acc + Number(a.elevation_gain_m || 0), 0);
+
+    sumEl.innerHTML = `符合 <strong>${filtered.length}</strong> / ${all.length} 筆 ｜ ${(totSec / 3600).toFixed(1)} 小時 ｜ ${totKm.toFixed(1)} km ｜ 爬升 ${Math.round(totElev).toLocaleString()} m`;
+
+    if (!shown.length) {
+      listEl.innerHTML = `<div class="empty-note">查無符合條件的 Strava 活動。</div>`;
+      return;
+    }
+
+    const desktopRows = shown.map(a => `
+      <tr>
+        <td>${esc(a.date)}</td>
+        <td><span class="badge badge-strava">${esc(a.type)}</span></td>
+        <td>${actLink(a)}${fitLink(a)}</td>
+        <td class="num">${a.distance_km} km</td>
+        <td class="num">${esc(a.moving_time)}</td>
+        <td class="num">${a.elevation_gain_m} m</td>
+        <td class="num">${a.avg_hr ? `${Math.round(a.avg_hr)} bpm` : "—"}</td>
+        <td class="num">${a.avg_watts ? `${Math.round(a.avg_watts)} W` : "—"}</td>
+      </tr>`).join("");
+
+    const mobileCards = shown.map(a => `
+      <div class="act-card">
+        <div class="act-card-top">
+          <span class="badge badge-strava">${esc(a.type)}</span>
+          <span style="font-size:0.78rem;color:var(--muted)">${esc(a.date)}</span>
+        </div>
+        <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
+        <div class="act-card-metrics">
+          <div>距離<strong>${a.distance_km} km</strong></div>
+          <div>時間<strong>${esc(a.moving_time)}</strong></div>
+          <div>爬升<strong>${a.elevation_gain_m} m</strong></div>
+          <div>均心<strong>${a.avg_hr ? Math.round(a.avg_hr) + " bpm" : "—"}</strong></div>
+          <div>均功<strong>${a.avg_watts ? Math.round(a.avg_watts) + " W" : "—"}</strong></div>
+          <div>負荷<strong>${a.suffer_score ? Math.round(a.suffer_score) : "—"}</strong></div>
+        </div>
+      </div>`).join("");
+
+    let pagerHtml = "";
+    if (totalPages > 1) {
+      const tokens = buildPageTokens(HIST_PAGE, totalPages);
+      const btnHtml = tokens.map(t =>
+        t === "..."
+          ? `<span class="page-ellipsis">……</span>`
+          : `<button class="page-btn ${t === HIST_PAGE ? "active" : ""}" data-page="${t}">${t}</button>`
+      ).join("");
+      pagerHtml = `
+        <div class="pager" role="navigation" aria-label="活動分頁">
+          <button class="page-btn" data-page="${HIST_PAGE - 1}" ${HIST_PAGE <= 1 ? "disabled" : ""} aria-label="上一頁">${ico("chevron-left", "ico ico-sm")}</button>
+          ${btnHtml}
+          <button class="page-btn" data-page="${HIST_PAGE + 1}" ${HIST_PAGE >= totalPages ? "disabled" : ""} aria-label="下一頁">${ico("chevron-right", "ico ico-sm")}</button>
+        </div>`;
+    }
+
+    listEl.innerHTML = `
+      <div class="desktop-table table-wrap">
+        <table>
+          <thead><tr><th>日期</th><th>種類</th><th>名稱</th><th class="num">距離</th><th class="num">移動時間</th><th class="num">爬升</th><th class="num">均心</th><th class="num">均功</th></tr></thead>
+          <tbody>${desktopRows}</tbody>
+        </table>
+      </div>
+      <div class="mobile-list">${mobileCards}</div>
+      ${pagerHtml}
+    `;
+
+    listEl.querySelectorAll(".page-btn[data-page]").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const p = Number(btn.dataset.page);
+        if (p >= 1 && p <= totalPages && p !== HIST_PAGE) {
+          HIST_PAGE = p;
+          renderHistoryList();
+        }
+      });
+    });
+  }
+
+  function renderSportPage() {
+    const el = document.getElementById("page-sport");
+    if (!el) return;
+    const s = DATA.strava;
+    const rh = s.ride_highlights;
+
+    const windowsHtml = s.windows.map(w => `
+      <div class="card">
+        <div class="kpi-label">近 ${w.days} 天（${esc(w.range)}）</div>
+        <div class="kpi-val" style="color:var(--strava)">${w.hours}<span class="kpi-unit">小時</span></div>
+        <div class="kpi-foot">${w.count} 次活動 ｜ ${w.km} km ｜ 爬升 ${w.elevation_m.toLocaleString()} m</div>
+      </div>`).join("");
+
+    const rideCardsHtml = rh ? `
+      <div class="grid-kpi">
+        <div class="card">
+          <div class="kpi-label">生涯騎乘總計（整場活動統計）</div>
+          <div class="kpi-val">${rh.total_km.toLocaleString()}<span class="kpi-unit">km</span></div>
+          <div class="kpi-foot">${rh.total_count} 次 ｜ ${rh.total_hours.toLocaleString()} 小時 ｜ 總爬升 ${rh.total_elevation_m.toLocaleString()} m</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">單次最長距離（整場）</div>
+          <div class="kpi-val" style="color:var(--strava)">${rh.longest_ride.distance_km}<span class="kpi-unit">km</span></div>
+          <div class="kpi-foot">${actLink(rh.longest_ride)}${fitLink(rh.longest_ride)}（${esc(rh.longest_ride.date)}，${esc(rh.longest_ride.moving_time)}）</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">單次最大爬升（整場）</div>
+          <div class="kpi-val" style="color:var(--amber)">${rh.biggest_climb.elevation_gain_m}<span class="kpi-unit">m</span></div>
+          <div class="kpi-foot">${actLink(rh.biggest_climb)}${fitLink(rh.biggest_climb)}（${esc(rh.biggest_climb.date)}，${rh.biggest_climb.distance_km} km）</div>
+        </div>
+        <div class="card">
+          <div class="kpi-label">100 公里級最快整場（95–108 km）</div>
+          <div class="kpi-val">${rh.fastest_100k ? esc(rh.fastest_100k.moving_time) : '<span style="color:var(--muted)">尚無資料</span>'}</div>
+          <div class="kpi-foot">${rh.fastest_100k ? `${actLink(rh.fastest_100k)}${fitLink(rh.fastest_100k)}（${esc(rh.fastest_100k.date)}，${rh.fastest_100k.distance_km} km / ${rh.fastest_100k.avg_speed_kmh} km/h）` : "尚無符合距離區間之騎乘"}</div>
+        </div>
+      </div>` : `<div class="card empty-note">尚無資料</div>`;
+
+    const pbHtml = s.run_pbs.map(p => `
+      <div class="card">
+        <div class="kpi-label">${esc(p.label)}（整場成績）</div>
+        <div class="kpi-val">${p.best ? esc(p.best.moving_time) : '<span style="color:var(--muted);font-size:1rem">尚無資料</span>'}</div>
+        <div class="kpi-foot">${p.best ? `${actLink(p.best, p.best.date)}${fitLink(p.best)} ｜ ${p.best.distance_km} km ｜ ${esc(p.best.avg_pace_per_km || "")}/km` : "未有該距離區間整場跑步紀錄"}</div>
+      </div>`).join("");
+
+    const share = s.sport_share_90d;
+    const ratioSegments = share.items.map(it =>
+      `<div class="ratio-seg" data-pct="${it.pct}" data-tip="${esc(it.type)}：${it.hours} 小時（${it.pct}% ／ ${it.count} 次）" style="width:${it.pct}%;background:${sportColor(it.type)}"></div>`
+    ).join("");
+    const ratioLegend = share.items.map(it =>
+      `<div class="legend-item"><span class="legend-swatch" style="background:${sportColor(it.type)}"></span><span>${esc(it.type)}：${it.hours} 小時（${it.pct}% / ${it.count} 次）</span></div>`
+    ).join("") || `<span class="empty-note">尚無資料</span>`;
+
+    const allActs = getAllStravaActivities();
+    const years = [...new Set([CUR_YEAR, ...allActs.map(a => (a.date || "").slice(0, 4)).filter(Boolean)])].sort().reverse();
+    const yearOpts = `<option value="">全部年份</option>` + years.map(y => `<option value="${y}" ${HIST_YEAR === y ? "selected" : ""}>${y} 年</option>`).join("");
+    const monthOpts = `<option value="">全部月份</option>` + Array.from({ length: 12 }, (_, i) => {
+      const mm = String(i + 1).padStart(2, "0");
+      return `<option value="${mm}" ${HIST_MONTH === mm ? "selected" : ""}>${mm} 月</option>`;
+    }).join("");
+
+    const sportRecRows = s.sport_records.map(r => `
+      <tr>
+        <td><span class="badge">${esc(r.type)}</span></td>
+        <td class="num">${r.count}</td>
+        <td class="num">${r.hours} hr</td>
+        <td class="num">${r.km.toLocaleString()} km</td>
+        <td class="num">${r.elevation_m.toLocaleString()} m</td>
+        <td class="num">${actLink(r.longest_dist, `${r.longest_dist.distance_km} km`)}${fitLink(r.longest_dist)}</td>
+      </tr>`).join("");
+
+    el.innerHTML = `
+      <div id="sub-sp-overview" class="subpanel active">
+        <div class="section-title">近況運動量（Strava）<span class="section-sub">總計已同步 ${s.total_activities} 筆活動（${esc(s.earliest_date)} ~ ${esc(s.latest_date)}）</span></div>
+        <div class="grid-3">${windowsHtml}</div>
+        <div class="section-title">主運動里程碑：騎乘紀錄<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
+        ${rideCardsHtml}
+      </div>
+
+      <div id="sub-sp-trends" class="subpanel">
+        <div class="section-title">近 90 天運動種類時間占比<span class="section-sub">${esc(share.range)}</span></div>
+        <div class="card">
+          <div class="chart-wrap">
+            <div class="ratio-bar">${ratioSegments}</div>
+            <div class="chart-tip">點選或左右拖曳占比條查看各項時數</div>
+          </div>
+          <div class="legend-list">${ratioLegend}</div>
+        </div>
+        <div class="section-title">訓練量趨勢圖<span class="section-sub">近 12 週 / 近 12 個月（單位：小時）</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="kpi-label">每週總運動時數（近 12 週）</div>
+            ${renderBarChart("chart-weekly", s.weekly_12, {
+              valueKey: "hours", labelKey: "label", color: "var(--strava)", unit: "小時",
+              tipFormatter: d => `${d.week_start} 週：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
+            })}
+          </div>
+          <div class="card">
+            <div class="kpi-label">每月總運動時數（近 12 個月）</div>
+            ${renderBarChart("chart-monthly", s.monthly_12, {
+              valueKey: "hours", labelKey: "label", color: "#fb923c", unit: "小時",
+              tipFormatter: d => `${d.month}：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
+            })}
+          </div>
+        </div>
+      </div>
+
+      <div id="sub-sp-history" class="subpanel">
+        <div class="section-title">歷史活動清單<span class="section-sub" id="hist-summary"></span></div>
+        <div class="card">
+          <div class="ctl-row" style="margin-top:0;margin-bottom:12px">
+            <select class="input-ctl" id="hist-year">${yearOpts}</select>
+            <select class="input-ctl" id="hist-month">${monthOpts}</select>
+            <input class="input-ctl" type="search" id="hist-q" value="${esc(HIST_QUERY)}" placeholder="搜尋活動名稱或種類（如 烏來、Ride）..." style="flex:1;min-width:180px" />
+            <button class="btn btn-sm" id="hist-cur-month">本月</button>
+            <button class="btn btn-sm" id="hist-reset">全部</button>
+          </div>
+          <div id="hist-list"></div>
+        </div>
+      </div>
+
+      <div id="sub-sp-records" class="subpanel">
+        <div class="section-title">各運動種類歷史統計 & 跑步整場最佳成績</div>
+        <div class="grid-2">
+          <div class="card table-wrap">
+            <div class="kpi-label">各運動項目累計（Strava 全部歷史）</div>
+            <table>
+              <thead><tr><th>種類</th><th class="num">次數</th><th class="num">總時數</th><th class="num">總距離</th><th class="num">總爬升</th><th class="num">單次最長</th></tr></thead>
+              <tbody>${sportRecRows}</tbody>
+            </table>
+          </div>
+          <div>
+            <div class="grid-kpi">${pbHtml}</div>
+          </div>
+        </div>
+      </div>
+    `;
+    bindChartTips(el);
+    bindSubtabs(el, [
+      { id: "sp-overview", label: "總覽里程碑" },
+      { id: "sp-trends", label: "趨勢圖表" },
+      { id: "sp-history", label: "歷史活動清單" },
+      { id: "sp-records", label: "運動統計與最佳" },
+    ]);
+    renderHistoryList();
+
+    el.querySelector("#hist-year")?.addEventListener("change", e => { HIST_YEAR = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
+    el.querySelector("#hist-month")?.addEventListener("change", e => { HIST_MONTH = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
+    el.querySelector("#hist-q")?.addEventListener("input", e => { HIST_QUERY = e.target.value; HIST_PAGE = 1; renderHistoryList(); });
+    el.querySelector("#hist-cur-month")?.addEventListener("click", () => {
+      HIST_YEAR = CUR_YEAR; HIST_MONTH = CUR_MONTH; HIST_QUERY = ""; HIST_PAGE = 1;
+      el.querySelector("#hist-year").value = CUR_YEAR;
+      el.querySelector("#hist-month").value = CUR_MONTH;
+      el.querySelector("#hist-q").value = "";
+      renderHistoryList();
+    });
+    el.querySelector("#hist-reset")?.addEventListener("click", () => {
+      HIST_YEAR = ""; HIST_MONTH = ""; HIST_QUERY = ""; HIST_PAGE = 1;
+      el.querySelector("#hist-year").value = "";
+      el.querySelector("#hist-month").value = "";
+      el.querySelector("#hist-q").value = "";
+      renderHistoryList();
+    });
+  }
+
+  /* ---------------- Page 3: Health (with Level-2 Sub-Tabs) ---------------- */
+  function renderHealthPage() {
+    const el = document.getElementById("page-health");
+    if (!el) return;
+    const g = DATA.garmin;
+    const sl30 = g.sleep.summary_30d;
+    const thisM = g.sleep.this_month;
+    const prevM = g.sleep.prev_month;
+    const rec = g.recovery_30d_summary;
+    const sleepDiff = (thisM.stats && prevM.stats) ? (thisM.stats.avg_hours - prevM.stats.avg_hours).toFixed(2) : null;
+    const stageTotal = sl30 ? (sl30.deep_h + sl30.rem_h + sl30.light_h) : 0;
+    const pct = x => stageTotal > 0 ? (x / stageTotal * 100).toFixed(1) : "0";
+    const weightLatest = g.weight.length ? g.weight[g.weight.length - 1] : null;
+    const vo2Latest = g.vo2_max.length ? g.vo2_max[g.vo2_max.length - 1] : null;
+    const fa = g.fitness_age;
+
+    el.innerHTML = `
+      <div id="sub-hl-sleep" class="subpanel active">
+        <div class="section-title">睡眠總覽（Garmin）<span class="section-sub">近 30 天（${esc(g.range_30d)}）</span></div>
+        <div class="grid-kpi">
+          <div class="card">
+            <div class="kpi-label">近 30 天平均睡眠</div>
+            <div class="kpi-val" style="color:var(--indigo)">${sl30 ? fmtVal(sl30.avg_hours, "hr") : fmtVal(null)}</div>
+            <div class="kpi-foot">${sl30 ? `共 ${sl30.nights} 晚 ｜ 平均分數 ${sl30.avg_score ?? "尚無"}` : "尚無資料"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">本月 vs 上月睡眠（${esc(thisM.month)} vs ${esc(prevM.month)}）</div>
+            <div class="kpi-val">${thisM.stats ? fmtVal(thisM.stats.avg_hours, "hr") : fmtVal(null)}</div>
+            <div class="kpi-foot">${prevM.stats ? `上月 ${prevM.stats.avg_hours} hr（${sleepDiff >= 0 ? "+" : ""}${sleepDiff} hr）｜ 分數 ${thisM.stats?.avg_score ?? "—"} vs ${prevM.stats.avg_score ?? "—"}` : "上月尚無資料"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">近 30 天 HRV / 靜止心率</div>
+            <div class="kpi-val" style="color:var(--green)">${fmtVal(rec.avg_hrv, "ms")}</div>
+            <div class="kpi-foot">最新 HRV ${rec.latest_hrv ?? "—"} ms ${rec.latest_hrv_status ? `(${esc(rec.latest_hrv_status)})` : ""} ｜ 靜止心率 ${rec.avg_resting_hr ?? "—"} bpm</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">近 30 天平均壓力 / 步數</div>
+            <div class="kpi-val" style="color:var(--garmin)">${rec.avg_steps !== null ? rec.avg_steps.toLocaleString() : '<span style="color:var(--muted)">尚無資料</span>'}<span class="kpi-unit">${rec.avg_steps !== null ? "步/日" : ""}</span></div>
+            <div class="kpi-foot">平均壓力分數：${rec.avg_stress ?? "尚無資料"}</div>
+          </div>
+        </div>
+        <div class="section-title">睡眠趨勢與階段組成<span class="section-sub">近 30 天逐晚時數與睡眠分數</span></div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="kpi-label">每晚睡眠時數（小時）</div>
+            ${renderBarChart("chart-sleep-h", g.days_30, {
+              valueKey: "sleep_h", labelKey: "label",
+              color: d => (d.sleep_h || 0) >= 7 ? "#34d399" : (d.sleep_h || 0) >= 6 ? "#818cf8" : "#f59e0b",
+              unit: "小時",
+              tipFormatter: d => `${d.date}：${d.sleep_h ?? "無"} 小時（分數 ${d.sleep_score ?? "無"}）`,
+            })}
+          </div>
+          <div class="card">
+            <div class="kpi-label">睡眠分數與階段平均組成</div>
+            ${renderLineChart("chart-sleep-score", g.days_30, [{ key: "sleep_score", label: "分數", color: "#38bdf8" }], "分")}
+            ${sl30 ? `
+              <div class="chart-wrap" style="margin-top:14px">
+                <div class="ratio-bar">
+                  <div class="ratio-seg" data-pct="${pct(sl30.deep_h)}" data-tip="深睡：平均 ${sl30.deep_h} hr（${pct(sl30.deep_h)}%）" style="width:${pct(sl30.deep_h)}%;background:#6366f1"></div>
+                  <div class="ratio-seg" data-pct="${pct(sl30.rem_h)}" data-tip="REM：平均 ${sl30.rem_h} hr（${pct(sl30.rem_h)}%）" style="width:${pct(sl30.rem_h)}%;background:#ec4899"></div>
+                  <div class="ratio-seg" data-pct="${pct(sl30.light_h)}" data-tip="淺睡：平均 ${sl30.light_h} hr（${pct(sl30.light_h)}%）" style="width:${pct(sl30.light_h)}%;background:#38bdf8"></div>
+                </div>
+                <div class="chart-tip">點選或左右拖曳睡眠階段條查看平均組成</div>
+              </div>
+              <div class="legend-list">
+                <div class="legend-item"><span class="legend-swatch" style="background:#6366f1"></span>深睡 ${sl30.deep_h} hr (${pct(sl30.deep_h)}%)</div>
+                <div class="legend-item"><span class="legend-swatch" style="background:#ec4899"></span>REM ${sl30.rem_h} hr (${pct(sl30.rem_h)}%)</div>
+                <div class="legend-item"><span class="legend-swatch" style="background:#38bdf8"></span>淺睡 ${sl30.light_h} hr (${pct(sl30.light_h)}%)</div>
+              </div>` : `<div class="empty-note">尚無資料</div>`}
+          </div>
+        </div>
+      </div>
+
+      <div id="sub-hl-recovery" class="subpanel">
+        <div class="section-title">恢復指標與壓力趨勢（近 30 天）</div>
+        <div class="grid-2">
+          <div class="card">
+            <div class="kpi-label">夜間平均 HRV（ms）與靜止心率（bpm）</div>
+            ${renderLineChart("chart-hrv", g.days_30, [
+              { key: "hrv", label: "HRV", color: "#10b981" },
+              { key: "resting_hr", label: "靜止心率", color: "#f43f5e" },
+            ], "")}
+          </div>
+          <div class="card">
+            <div class="kpi-label">Body Battery 每日最高／最低（0–100）</div>
+            ${renderLineChart("chart-bb", g.days_30, [
+              { key: "bb_high", label: "最高", color: "#38bdf8" },
+              { key: "bb_low", label: "最低", color: "#f59e0b" },
+            ], "")}
+          </div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <div class="kpi-label">每日壓力分數趨勢（近 30 天）</div>
+          ${renderLineChart("chart-stress", g.days_30, [{ key: "stress", label: "壓力", color: "#f59e0b" }], "分")}
+        </div>
+      </div>
+
+      <div id="sub-hl-body" class="subpanel">
+        <div class="section-title">體重、VO2 Max 與體能年齡</div>
+        <div class="grid-3">
+          <div class="card">
+            <div class="kpi-label">體重與體脂（最新量測）</div>
+            <div class="kpi-val">${weightLatest ? fmtVal(weightLatest.kg, "kg") : fmtVal(null)}</div>
+            <div class="kpi-foot">${weightLatest ? `${esc(weightLatest.date)} ｜ BMI ${weightLatest.bmi ?? "—"} ｜ 體脂 ${weightLatest.body_fat_pct ?? "—"}%（共 ${g.weight.length} 筆）` : "尚無資料"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">VO2 Max（最大攝氧量）</div>
+            <div class="kpi-val" style="color:var(--garmin)">${vo2Latest ? fmtVal(vo2Latest.value, "") : fmtVal(null)}</div>
+            <div class="kpi-foot">${vo2Latest ? `${esc(vo2Latest.date)} ｜ 運動類型：${esc(vo2Latest.sport)}（共 ${g.vo2_max.length} 筆）` : "尚無資料"}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">Garmin 體能年齡</div>
+            <div class="kpi-val" style="color:var(--green)">${fa && fa.fitness_age !== null ? fmtVal(fa.fitness_age, "歲") : fmtVal(null)}</div>
+            <div class="kpi-foot">${fa ? `實際年齡 ${fa.chronological_age ?? "—"} 歲 ｜ 可達成目標 ${fa.achievable_age ?? "—"} 歲` : "尚無資料"}</div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <div class="kpi-label">每日步數趨勢（近 30 天）</div>
+          ${renderBarChart("chart-steps", g.days_30, {
+            valueKey: "steps", labelKey: "label",
+            color: d => (d.steps || 0) >= (d.step_goal || 8000) ? "#10b981" : "#00b4d8",
+            unit: "步",
+            tipFormatter: d => `${d.date}：${(d.steps ?? 0).toLocaleString()} 步（目標 ${(d.step_goal ?? 0).toLocaleString()}）`,
+          })}
+        </div>
+      </div>
+    `;
+    bindChartTips(el);
+    bindSubtabs(el, [
+      { id: "hl-sleep", label: "睡眠分析" },
+      { id: "hl-recovery", label: "恢復與壓力" },
+      { id: "hl-body", label: "步數與身體組成" },
+    ]);
+  }
+
+  /* ---------------- Page 4: Sync & Completeness ---------------- */
+  let SERVER_LIVE = false;
+  let SYNC_BUSY = false;
+  let SYNC_LOG = "";
+  let AUTO_SYNC = null;
+  let _POLL_TIMER = null;
+
+  function fmtSec(sec) {
+    const s = Math.max(0, Number(sec || 0));
+    const m = Math.floor(s / 60), r = s % 60;
+    return `${m} 分 ${String(r).padStart(2, "0")} 秒`;
+  }
+
+  function updateHeaderSyncBtn() {
+    const hb = document.getElementById("hdr-sync-btn");
+    if (!hb) return;
+    let label = "同步";
+    let icon = "refresh-cw";
+    if (SYNC_BUSY || (AUTO_SYNC && AUTO_SYNC.state === "running")) {
+      label = "同步中…";
+    } else if (AUTO_SYNC && AUTO_SYNC.state === "waiting_window") {
+      label = "排程中";
+    }
+    hb.innerHTML = `${ico(icon)}<span>${label}</span>`;
+  }
+
+  function scheduleAutoPoll() {
+    if (_POLL_TIMER) { clearTimeout(_POLL_TIMER); _POLL_TIMER = null; }
+    if (!SERVER_LIVE || !AUTO_SYNC || !AUTO_SYNC.active) return;
+    _POLL_TIMER = setTimeout(async () => {
+      try {
+        const r = await fetch("/api/status", { cache: "no-store" });
+        if (r.ok) {
+          const j = await r.json();
+          if (j.completeness) DATA.completeness = j.completeness;
+          if (j.auto_sync) {
+            const prevBatches = AUTO_SYNC.batches_completed || 0;
+            const prevState = AUTO_SYNC.state;
+            AUTO_SYNC = j.auto_sync;
+            if ((AUTO_SYNC.batches_completed || 0) > prevBatches || (prevState === "running" && AUTO_SYNC.state === "completed")) {
+              const pr = await fetch("/api/payload", { cache: "no-store" });
+              if (pr.ok) {
+                const pj = await pr.json();
+                if (pj.payload) {
+                  Object.assign(DATA, pj.payload);
+                  renderMeta();
+                  renderSyncPage();
+                  scheduleAutoPoll();
+                  return;
+                }
+              }
+            }
+          }
+          renderSyncPage();
+        }
+      } catch (_) {}
+      scheduleAutoPoll();
+    }, 3000);
+  }
+
+  function setSyncBusy(busy, msg) {
+    SYNC_BUSY = busy;
+    if (msg !== undefined) SYNC_LOG = msg;
+    renderSyncPage();
+    updateHeaderSyncBtn();
+  }
+
+  async function detectServerMode(autoStartIfRequested = false) {
+    if (location.protocol === "file:") {
+      renderSyncPage();
+      updateHeaderSyncBtn();
+      return false;
+    }
+    try {
+      const r = await fetch("/api/status", { cache: "no-store" });
+      if (!r.ok) return false;
+      const j = await r.json();
+      SERVER_LIVE = Boolean(j && j.server_mode);
+      if (j && j.completeness) DATA.completeness = j.completeness;
+      if (j && j.auto_sync) AUTO_SYNC = j.auto_sync;
+    } catch (_) {
+      SERVER_LIVE = false;
+    }
+    renderSyncPage();
+    updateHeaderSyncBtn();
+    scheduleAutoPoll();
+    if (autoStartIfRequested && SERVER_LIVE && !SYNC_BUSY && !(AUTO_SYNC && AUTO_SYNC.active)) {
+      runSyncApi("/api/sync/smart", {}, "同步");
+    }
+    return SERVER_LIVE;
+  }
+
+  async function runSyncApi(endpoint, body, label) {
+    if (!SERVER_LIVE) {
+      SYNC_LOG = "目前為靜態檢視模式；請雙擊 dashboard/啟動儀錶板.bat 或執行 python dashboard/serve.py 後開啟網頁即可一鍵同步。";
+      renderSyncPage();
+      return;
+    }
+    setSyncBusy(true, `正在執行「${label}」...`);
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body || {}),
+      });
+      const res = await resp.json();
+      if (!resp.ok || res.ok === false) {
+        setSyncBusy(false, `失敗：${res.error || resp.statusText}`);
+        return;
+      }
+      if (res.auto_sync) AUTO_SYNC = res.auto_sync;
+      if (res.payload) {
+        Object.assign(DATA, res.payload);
+        renderMeta();
+      } else if (res.completeness) {
+        DATA.completeness = res.completeness;
+      }
+      setSyncBusy(false, res.message || `「${label}」完成！`);
+      scheduleAutoPoll();
+    } catch (err) {
+      setSyncBusy(false, `連線錯誤：${err.message}`);
+    }
+  }
+
+  function renderSyncPage() {
+    const el = document.getElementById("page-sync");
+    if (!el) return;
+    const comp = DATA.completeness || {};
+    const sc = comp.strava || {};
+    const gc = comp.garmin || {};
+    const rl = sc.rate_limit || {};
+    const as = AUTO_SYNC || { state: "idle", phase: "待命中", logs: [] };
+    const isBusy = Boolean(SYNC_BUSY || as.state === "running");
+    const disabledAttr = isBusy ? "disabled" : "";
+    const allComplete = (sc.details_missing === 0) && sc.full_history_synced && ((gc.total_error_chunks || 0) === 0) && ((gc.daily_details_missing || 0) === 0);
+
+    let statusBadge = allComplete
+      ? `<span class="badge badge-green">本機資料完整</span>`
+      : `<span class="badge badge-amber">尚缺 ${sc.details_missing ?? 0} 筆 Strava 詳情</span>`;
+    if (as.state === "running") {
+      statusBadge = `<span class="badge badge-strava">同步中</span>`;
+    } else if (as.state === "waiting_window") {
+      statusBadge = `<span class="badge badge-amber">排程倒數（${fmtSec(as.wait_seconds_remaining)}）</span>`;
+    } else if (as.state === "completed") {
+      statusBadge = `<span class="badge badge-green">全部同步完成</span>`;
+    } else if (as.state === "error") {
+      statusBadge = `<span class="badge" style="background:rgba(244,63,94,0.2);color:#fb7185">錯誤</span>`;
+    }
+
+    const gCats = gc.categories || [];
+    const garminRows = gCats.map(c => `
+      <tr>
+        <td>${esc(c.label)}</td>
+        <td class="num">${c.valid_days}${c.span_days ? ` / ${c.span_days}` : ""}</td>
+        <td class="num">${c.recent_30_valid !== null ? `${c.recent_30_valid}/30` : "—"}</td>
+        <td>${esc(c.latest || "—")}</td>
+        <td class="num">${c.error_chunks > 0 ? `<span style="color:var(--rose)">${c.error_chunks}</span>` : "0"}</td>
+      </tr>`).join("");
+
+    const missingPreview = (sc.missing_details_preview || []).slice(0, 10);
+    const missingListHtml = missingPreview.length
+      ? missingPreview.map(a =>
+          `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--border);font-size:0.82rem">
+             <span>${esc(a.date)} <span class="badge badge-strava">${esc(a.type)}</span> ${actLink(a)}${fitLink(a)}</span>
+             <span style="color:var(--muted);white-space:nowrap">${a.distance_km} km</span>
+           </div>`).join("")
+      : `<div class="kpi-foot" style="color:var(--green)">所有已同步活動皆已有 detail.json</div>`;
+
+    const logLines = (as.active || (as.logs && as.logs.length)) ? as.logs.slice(-4).join("\n") : "";
+    const combinedLog = [SYNC_LOG, logLines].filter(Boolean).join("\n");
+
+    el.innerHTML = `
+      <div class="section-title">資料完整度<span class="section-sub">更新時間：${esc(comp.checked_at || DATA.generated_at)}</span></div>
+      <div class="card">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+              <span class="badge ${SERVER_LIVE ? "badge-green" : "badge-amber"}">${SERVER_LIVE ? "互動模式" : "靜態檢視"}</span>
+              ${statusBadge}
+            </div>
+            <div class="kpi-foot">
+              Strava：<strong>${sc.details_cached ?? 0}/${sc.cached_activities ?? 0}</strong> 詳情（${sc.details_pct ?? 0}%）· 額度 15分 <strong>${rl.read_15m_remaining ?? "—"}/${rl.read_15m_limit ?? 100}</strong> · 今日 <strong>${rl.read_day_remaining ?? "—"}/${rl.read_day_limit ?? 1000}</strong><br>
+              Garmin：<strong>${gc.earliest_date || "—"} ~ ${gc.latest_date || "—"}</strong>（${gc.total_chunk_files ?? 0} 檔 · ${gc.total_error_chunks ?? 0} 錯誤）
+            </div>
+          </div>
+          <div style="min-width:96px;min-height:38px;display:flex;justify-content:flex-end;align-items:center">
+            ${SERVER_LIVE ? (as.active
+              ? `<button class="btn" id="btn-auto-stop" style="border-color:rgba(244,63,94,0.5);color:#fb7185">${ico("pause")} 暫停</button>`
+              : `<button class="btn btn-indigo" id="btn-smart-sync" ${disabledAttr}>${ico("refresh-cw")} 同步</button>`) : ""}
+          </div>
+        </div>
+        <div class="prog-track" style="margin-top:10px"><div class="prog-fill" style="width:${sc.details_pct ?? 0}%;background:${sc.details_pct === 100 ? "var(--green)" : "var(--strava)"}"></div></div>
+        ${combinedLog ? `<div class="sync-log">${esc(combinedLog)}</div>` : ""}
+
+        <details style="margin-top:10px">
+          <summary style="cursor:pointer;font-weight:600;font-size:0.82rem;color:var(--muted)">展開完整度明細（Garmin ${gCats.length} 類 / Strava 尚缺清單）</summary>
+          <div style="margin-top:10px">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>類別</th><th class="num">有紀錄天數</th><th class="num">近30天</th><th>最新日期</th><th class="num">錯誤</th></tr></thead>
+                <tbody>${garminRows}</tbody>
+              </table>
+            </div>
+            <div class="kpi-label" style="margin-top:12px">尚缺 Strava detail.json 預覽（前 ${missingPreview.length} 筆，共缺 ${sc.details_missing ?? 0} 筆）</div>
+            ${missingListHtml}
+          </div>
+        </details>
+      </div>
+    `;
+
+    el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "同步"));
+    el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停"));
+    updateHeaderSyncBtn();
+  }
+
+  /* ---------------- Shared Init ---------------- */
+  function renderMeta() {
+    const updatedAt = DATA.generated_at || (DATA.completeness && DATA.completeness.checked_at) || "—";
+    const metaEl = document.getElementById("meta-line");
+    if (metaEl) {
+      metaEl.textContent = `最後更新：${updatedAt}`;
+    }
+  }
+
+  function initBottomDockGuard() {
+    const vv = window.visualViewport;
+    if (!vv || !vv.addEventListener) return;
+    const syncKb = () => {
+      const kbOpen = vv.height < (window.innerHeight || vv.height) - 130;
+      document.body.classList?.toggle("kb-open", kbOpen);
+    };
+    vv.addEventListener("resize", syncKb);
+  }
+
+  function init() {
+    const pageKey = document.body.dataset.page || "calendar";
+    initTheme();
+    initBottomDockGuard();
+    renderMeta();
+
+    document.querySelectorAll("[data-nav]").forEach(link => {
+      link.classList.toggle("active", link.dataset.nav === pageKey);
+    });
+
+    document.getElementById("hdr-sync-btn")?.addEventListener("click", () => {
+      if (pageKey === "sync") {
+        if (!SYNC_BUSY && !(AUTO_SYNC && AUTO_SYNC.active)) {
+          runSyncApi("/api/sync/smart", {}, "同步");
+        }
+      } else {
+        location.href = "sync.html?start_sync=1";
+      }
+    });
+
+    if (pageKey === "calendar") renderCalendarPage();
+    if (pageKey === "sport") renderSportPage();
+    if (pageKey === "health") renderHealthPage();
+    if (pageKey === "sync") renderSyncPage();
+
+    const params = new URLSearchParams(location.search || "");
+    const shouldStart = pageKey === "sync" && params.get("start_sync") === "1";
+    detectServerMode(shouldStart);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init);
+  } else {
+    init();
+  }
+})();

@@ -4,7 +4,7 @@
 
 - **Garmin Connect（健康數據）**：涵蓋 19 類健康、個人設定與逐日高明細曲線（睡眠、HRV、Body Battery、靜止心率、壓力、步數、體重、VO2 Max、飲水、心率區間、體能年齡，以及針對有紀錄日期的逐日睡眠時間軸／5 分鐘 HRV／SpO2 血氧／全天心率時間軸）。
 - **Strava（運動紀錄）**：活動清單（附活動直達連結 `url` 與原始 `.fit` 下載連結 `export_original_url`）、單筆活動詳情、跑步整場最佳成績、各運動項目歷史統計與完整歷史同步。
-- **整合儀錶板（`dashboard/`）**：深色手機響應式（RWD）單頁整合版面，以**全歷史訓練日曆**（Garmin 健康 ＋ Strava 運動每日整合）為主軸，結合運動統計、健康趨勢與精簡「資料完整度」面板（單顆「同步」按鈕，超過 API 安全額度自動轉背景排程）。
+- **整合儀錶板（`dashboard/`）**：支援**深／淺色主題切換**的手機響應式（RWD）多頁多層分頁版面（`訓練日曆` / `運動統計` / `健康趨勢` / `資料完整度`），結合專屬 SVG 圖示資料夾（`dashboard/icons/`）、共用前端資源（`dashboard/assets/`）與精簡「同步」面板（超過 API 安全額度自動轉背景排程）。
 
 所有金鑰與同步資料只存在你自己的電腦（預設 `~/garmin-strava-data`），不經過第三方伺服器。
 
@@ -127,18 +127,18 @@ python dashboard/serve.py --lan --auto-sync
 
 - **電腦瀏覽**：自動開啟 `http://127.0.0.1:8765/`
 - **手機瀏覽**：同一 Wi-Fi 下可使用終端機顯示的區域網路網址（`http://<區網IP>:8765/`）在手機開啟，介面自動切換為手機雙欄卡片與觸控圖表。
-- **訓練日曆單頁整合**：以月曆形式同時呈現每日 Strava 運動與 Garmin 睡眠／HRV，支援切換全歷史月份與點擊查看單日詳情（電腦／手機皆適用）。
-- **精簡「同步」按鈕＋自動排程**：在「資料完整度」區塊僅保留單顆「同步」按鈕（`POST /api/sync/smart`），會自動更新 Garmin 與 Strava 最新資料；若剩餘待抓項目仍在 Strava 單輪安全額度內會直接同步完成，**若資料量超過 API 單輪限制則自動切換為背景排程**，等待 `:00/:15/:30/:45 UTC` 重置後接力抓完至 100%。
+- **底部固定導覽 ＋ 多頁多層分頁 ＋ 深／淺色主題切換**：第一層將 `訓練日曆`（`index.html`）、`運動統計`（`sport.html`，下含 4 個子分頁）、`健康趨勢`（`health.html`，下含 3 個子分頁）與 `資料完整度`（`sync.html`）固定於螢幕底部導覽列；頁首保留固定寬度「同步」按鈕與深／淺色主題切換鈕（自動記憶於 `localStorage`），搭配等寬數字與固定捲動槽避免分頁切換跳動。
+- **精簡「同步」按鈕＋自動排程**：頁首與「資料完整度」頁面皆提供單顆「同步」按鈕（`POST /api/sync/smart`），會自動更新 Garmin 與 Strava 最新資料；若剩餘待抓項目仍在 Strava 單輪安全額度內會直接同步完成，**若資料量超過 API 單輪限制則自動切換為背景排程**，等待 `:00/:15/:30/:45 UTC` 重置後接力抓完至 100%。
 - **完整度與原始檔連結**：精簡顯示 Strava 詳情進度、剩餘 API 額度與 Garmin 19 類健康覆蓋率，詳細明細收合於折疊區內；所有 Strava 活動名稱旁亦附上 **`.fit ↓`** 下載連結（`https://www.strava.com/activities/<id>/export_original`），供登入 Strava 後自行下載原始檔。
 
 ### 純靜態離線生成
-若只需產生單檔離線 HTML（無需啟動背景伺服器）：
+若只需產生靜態 HTML 與資料檔（無需啟動背景伺服器）：
 
 ```bash
 python dashboard/generate_dashboard.py
 ```
 
-輸出檔案位於 `dashboard/index.html`（已列於 `.gitignore`，不會上傳個人數據至 GitHub）。
+輸出檔案為 `dashboard/index.html`、`sport.html`、`health.html`、`sync.html` 與個人預聚合資料 `dashboard/assets/data.js`（`data.js` 已列於 `.gitignore`，不會上傳個人數據至 GitHub）。
 
 ---
 
@@ -165,9 +165,11 @@ garmin-personal-mcp-zh/
 │   ├── strava_client.py   # Strava API v3 客戶端、Header 限流追蹤與快取
 │   └── server.py          # stdio JSON-RPC 2.0 MCP Server
 ├── dashboard/
+│   ├── assets/            # 共用樣式（styles.css）、腳本（app.js）與 data.js
+│   ├── icons/             # 專屬 SVG 圖示與 favicon.svg
 │   ├── completeness.py    # Garmin / Strava 本機完整度稽核與遠端比對
 │   ├── auto_sync.py       # 跨 15 分鐘視窗自動排程補齊引擎
-│   ├── generate_dashboard.py # 單檔 RWD HTML 儀錶板產生器
+│   ├── generate_dashboard.py # 多頁多層 RWD HTML 與 data.js 產生器
 │   ├── serve.py           # 本機互動 HTTP 伺服器與同步 API
 │   └── 啟動儀錶板.bat      # Windows 一鍵啟動腳本（含 --lan --auto-sync）
 ├── docs/

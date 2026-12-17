@@ -220,6 +220,21 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                 r_page = requests.get(f"http://127.0.0.1:{port}/", timeout=5)
                 self.assertEqual(r_page.status_code, 200)
                 self.assertIn("資料完整度", r_page.text)
+                self.assertIn('<nav class="bottom-nav"', r_page.text)
+                self.assertIn('class="bottom-nav-item active" data-nav="calendar"', r_page.text)
+
+                for route, expected_ct in [
+                    ("/sport.html", "text/html"),
+                    ("/health.html", "text/html"),
+                    ("/sync.html", "text/html"),
+                    ("/assets/styles.css", "text/css"),
+                    ("/assets/app.js", "application/javascript"),
+                    ("/assets/data.js", "application/javascript"),
+                    ("/icons/sun.svg", "image/svg+xml"),
+                ]:
+                    resp = requests.get(f"http://127.0.0.1:{port}{route}", timeout=5)
+                    self.assertEqual(resp.status_code, 200, route)
+                    self.assertIn(expected_ct, resp.headers.get("Content-Type", ""), route)
 
                 r_status = requests.get(f"http://127.0.0.1:{port}/api/status", timeout=5)
                 self.assertEqual(r_status.status_code, 200)

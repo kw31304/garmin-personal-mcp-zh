@@ -110,18 +110,6 @@ def make_handler(
 
         def do_GET(self) -> None:
             path = self.path.split("?", 1)[0]
-            if path in ("/", "/index.html"):
-                if not html_path.is_file():
-                    generate_dashboard(output_path=html_path, data_dir=data_dir)
-                content = html_path.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(content)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(content)
-                return
-
             if path == "/api/status":
                 self._send_json(200, {
                     "ok": True,
@@ -138,6 +126,36 @@ def make_handler(
                     "auto_sync": mgr.status(),
                 })
                 return
+
+            base_dir = html_path.parent.resolve()
+            data_js_path = base_dir / "assets" / "data.js"
+            if not html_path.is_file() or not data_js_path.is_file():
+                generate_dashboard(output_path=html_path, data_dir=data_dir)
+
+            rel = "index.html" if path == "/" else path.lstrip("/")
+            if rel and not rel.startswith("api/"):
+                try:
+                    target = (base_dir / rel).resolve()
+                except OSError:
+                    target = None
+                if target is not None and target.is_relative_to(base_dir) and target.is_file():
+                    mime_map = {
+                        ".html": "text/html; charset=utf-8",
+                        ".css": "text/css; charset=utf-8",
+                        ".js": "application/javascript; charset=utf-8",
+                        ".svg": "image/svg+xml",
+                        ".json": "application/json; charset=utf-8",
+                    }
+                    ctype = mime_map.get(target.suffix.lower())
+                    if ctype:
+                        content = target.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", ctype)
+                        self.send_header("Content-Length", str(len(content)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(content)
+                        return
 
             self._send_json(404, {"ok": False, "error": "Not found"})
 
