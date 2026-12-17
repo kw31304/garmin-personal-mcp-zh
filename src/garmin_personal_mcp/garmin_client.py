@@ -351,6 +351,95 @@ def sync_garmin_daily_details(
     return {"fetched": fetched, "skipped": skipped, "remaining": remaining}
 
 
+def _slim_garmin_activity(a: dict[str, Any]) -> dict[str, Any]:
+    """Extract compact Garmin activity fields including EPOC training load."""
+    at = a.get("activityType") or {}
+    return {
+        "activityId": str(a.get("activityId")) if a.get("activityId") is not None else None,
+        "activityName": a.get("activityName"),
+        "activityType": at.get("typeKey") if isinstance(at, dict) else at,
+        "startTimeLocal": a.get("startTimeLocal"),
+        "startTimeGMT": a.get("startTimeGMT"),
+        "distance": a.get("distance"),
+        "duration": a.get("duration"),
+        "movingDuration": a.get("movingDuration"),
+        "elevationGain": a.get("elevationGain"),
+        "calories": a.get("calories"),
+        "averageHR": a.get("averageHR"),
+        "maxHR": a.get("maxHR"),
+        "avgPower": a.get("avgPower"),
+        "normPower": a.get("normPower"),
+        "vO2MaxValue": a.get("vO2MaxValue"),
+        "activityTrainingLoad": a.get("activityTrainingLoad"),
+        "aerobicTrainingEffect": a.get("aerobicTrainingEffect"),
+        "anaerobicTrainingEffect": a.get("anaerobicTrainingEffect"),
+        "trainingEffectLabel": a.get("trainingEffectLabel"),
+        "aerobicTrainingEffectMessage": a.get("aerobicTrainingEffectMessage"),
+        "anaerobicTrainingEffectMessage": a.get("anaerobicTrainingEffectMessage"),
+    }
+
+
+def sync_garmin_activities(
+    raw_dir: Path,
+    pause: float = 0.6,
+    full_backfill: bool = False,
+) -> dict[str, Any]:
+    """Incrementally sync Garmin activity summaries (with EPOC training load) without .fit downloads."""
+    c = get_garmin_client()
+    idx_path = raw_dir / "activities" / "activities_index.json"
+    idx = read_json(idx_path, {}) or {}
+    acts_map: dict[str, dict[str, Any]] = idx.get("activities") or {}
+    already_full = bool(idx.get("full_history_synced"))
+    do_full = full_backfill or not already_full
+
+    limit = 100
+    start = 0
+    fetched_new = 0
+    pages = 0
+    reached_end = False
+
+    while True:
+        batch = retry(lambda s=start, lim=limit: c.search_activities(start=s, limit=lim))
+        pages += 1
+        if not isinstance(batch, list) or not batch:
+            reached_end = True
+            break
+
+        page_new = 0
+        for a in batch:
+            if not isinstance(a, dict) or a.get("activityId") is None:
+                continue
+            aid = str(a["activityId"])
+            if aid not in acts_map:
+                page_new += 1
+                fetched_new += 1
+            acts_map[aid] = _slim_garmin_activity(a)
+
+        if len(batch) < limit:
+            reached_end = True
+            break
+        if not do_full and page_new == 0:
+            break
+
+        start += limit
+        time.sleep(pause)
+
+    write_json(
+        idx_path,
+        {
+            "updated_at": date.today().isoformat(),
+            "full_history_synced": already_full or (do_full and reached_end),
+            "activities": acts_map,
+        },
+    )
+    return {
+        "pages": pages,
+        "fetched_new": fetched_new,
+        "total_cached": len(acts_map),
+        "full_history_synced": already_full or (do_full and reached_end),
+    }
+
+
 def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
     """Sync all Garmin health, wellness, profile, and targeted daily-detail data."""
     root = get_data_dir(args.get("output_dir"))
@@ -410,6 +499,10 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
         budget = int(budget_arg) if budget_arg is not None else None
         detail_res = sync_garmin_daily_details(raw_dir, pause=pause, budget=budget)
 
+    act_res = {"pages": 0, "fetched_new": 0, "total_cached": 0, "full_history_synced": False}
+    if args.get("include_activities", True):
+        act_res = sync_garmin_activities(raw_dir, pause=pause)
+
     return {
         "source": "garmin_health",
         "output_dir": str(root / "garmin"),
@@ -419,4 +512,6 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
         "daily_details_fetched": detail_res["fetched"],
         "daily_details_skipped_cached": detail_res["skipped"],
         "daily_details_remaining": detail_res["remaining"],
+        "activities_fetched_new": act_res["fetched_new"],
+        "activities_total_cached": act_res["total_cached"],
     }

@@ -20,8 +20,9 @@
   - `strava/athlete_profile.json`：選手檔案與官方 `stats` 統計
   - `strava/activities/<id>/detail.json`：單筆詳細紀錄
   - `strava/rate_limit.json`：Strava API 官方 Response Header 額度快照
-- **Garmin 健康數據**（共 19 類）：
-  - 區間健康資料：`sleep_summaries/`、`hrv_summaries/`、`body_battery/`、`daily_summaries/`、`steps/`、`stress/`、`weight/`、`vo2_max/`、`hydration/`、`wellness_activity_summaries/`、`effective_weight_goals/`
+- **Garmin 健康與負荷數據**（共 20 類）：
+  - 區間健康資料：`sleep_summaries/`、`hrv_summaries/`、`body_battery/`、`daily_summaries/`（含靜態／動態／總卡路里）、`steps/`、`stress/`、`weight/`、`vo2_max/`、`hydration/`、`wellness_activity_summaries/`、`effective_weight_goals/`
+  - 輕量活動負荷摘要：`activities/activities_index.json`（含每日與單次 `activityTrainingLoad` EPOC、有氧／無氧訓練效果與訓練標籤，不抓 `.fit` 檔）
   - 帳號與設定快照：`fitness_age/`、`heart_rate_zones/`、`user_profile_settings/`、`activity_types/`
   - 逐日高明細曲線（僅針對有紀錄日期抓取）：`daily_sleep/`、`daily_hrv/`、`daily_spo2/`、`daily_heart_rate/`
 
@@ -34,19 +35,19 @@
 頁面**底部懸浮膠囊毛玻璃導覽列**（`.bottom-nav`）提供第一層 4 個對稱寬度的主分頁連結（`訓練日曆` / `運動統計` / `健康趨勢` / `資料完整度`），具備第二層子分頁時會將膠囊子分頁列疊加於主導覽列正上方（`#bottom-subtabs`）；頁面採內部獨立捲動容器（`.app-shell`），在 iOS Safari 瀏覽時不受網址列縮放而上下位移，並透過 `sessionStorage` 自動記憶各分頁／子分頁與捲動位置（以及日曆月份日期、歷史清單篩選頁碼）以便跨頁切換比較資料，搭配 `scrollbar-gutter: stable` 與 `tabular-nums` 避免換頁跳動。上方精簡頁首保留標題、最後更新時間、快捷 **「同步」** 按鈕與 **深／淺色主題切換鈕**：
 
 ### 1. 訓練日曆 (`index.html`, `#page-calendar`)
-- 支援切換全部歷史月份（例如 `2023-05` 至最新月份）與當月摘要統計（Strava 月次數／時數／距離／爬升 ＋ Garmin 月均睡眠／HRV／靜止心率／步數）；**日曆網格支援滑鼠拖曳與手機觸控左右滑動切換月份**（附即時水平跟手位移回饋）。
-- 桌面版於日曆格內顯示運動標籤與睡眠／HRV 數據，手機窄螢幕自動收斂為精簡指示點。
-- **點選任意日期**：就地更新日曆下方當日詳情面板（不重整日曆結構），展開 Strava 運動紀錄（附連結與 `.fit ↓` 下載）＋ Garmin 當日健康數據（睡眠、HRV、Body Battery、靜止心率、壓力、步數、飲水、體重、VO2 Max）。
+- 支援切換全部歷史月份（例如 `2023-05` 至最新月份）與當月摘要統計（Strava 月次數／時數／距離／爬升／活動消耗熱量 ＋ Garmin 月均睡眠／HRV／靜止心率／步數／總卡路里含靜態與動態拆分／月總 EPOC 運動負荷）；**日曆網格支援滑鼠拖曳與手機觸控左右滑動切換月份**（附即時水平跟手位移回饋）。
+- 桌面版於日曆格內顯示運動標籤與睡眠／HRV／EPOC／總卡路里數據，手機窄螢幕自動收斂為精簡指示點。
+- **點選任意日期**：就地更新日曆下方當日詳情面板（不重整日曆結構），展開 Strava 運動紀錄（含活動卡路里、連結與 `.fit ↓` 下載）＋ Garmin 當日健康數據（睡眠、HRV、Body Battery、靜止心率、壓力、步數、飲水、**靜態／動態／總卡路里**、**Garmin EPOC 負荷與有氧／無氧效益**、體重、VO2 Max）。
 
 ### 2. 運動統計 (`sport.html`, `#page-sport` — 含第二層 4 個子分頁)
 - **總覽里程碑**：近 `7 / 30 / 90` 天的活動次數、總時數、總距離與總爬升；以及生涯騎乘總計、單次最長距離、單次最大爬升、100 公里級（95–108 km）最快整場，**均附 Strava 活動頁直達連結與 `.fit ↓` 原始檔下載連結**（`https://www.strava.com/activities/<id>/export_original`）。
-- **趨勢圖表**：近 90 天運動種類（`Ride`、`VirtualRide`、`Run` 等）時間占比堆疊條，以及近 `12 週` 與近 `12 個月` 總運動時數長條圖（所有 SVG 圖表與占比條皆支援**滑鼠點擊／滑過／拖曳**及**觸控點擊／左右拖曳刮擦**，即時顯示垂直準線、高亮節點與詳細數值）。
+- **趨勢圖表**：近 90 天運動種類（`Ride`、`VirtualRide`、`Run` 等）時間占比堆疊條、近 `12 週` 與近 `12 個月` 總運動時數長條圖，以及 **Garmin 每週總 EPOC 運動負荷（近 12 週）** 長條圖（所有 SVG 圖表與占比條皆支援**滑鼠點擊／滑過／拖曳**及**觸控點擊／左右拖曳刮擦**，即時顯示垂直準線、高亮節點與詳細數值）。
 - **歷史活動清單**：預設顯示當前月份，提供年度／月份下拉與關鍵字搜尋框；每頁固定顯示 10 筆，超過 10 筆時以縮略頁碼分頁（例：`1 2 …… 10 11`）呈現，並**支援手機／滑鼠左右滑動拖曳切換分頁**（附預覽提示與滑動過場動畫），每筆皆附可點擊活動名稱與 `.fit ↓` 原始檔下載連結；手機寬度（`<= 640px`）自動轉為活動卡片。
 - **運動統計與最佳**：列舉所有運動歷史累計與單次最長紀錄，以及 `1500 / 3000 / 5000 / 10000 公尺`、半馬、全馬跑步整場最佳成績（無紀錄顯示「尚無資料」）。
 
 ### 3. 健康趨勢 (`health.html`, `#page-health` — 含第二層 3 個子分頁)
 - **睡眠分析**：近 30 天平均睡眠時數與分數、本月 vs 上月平均對比、近 30 天逐晚時數柱狀圖、睡眠分數折線圖，以及深睡／REM／淺睡平均組成比例。
-- **恢復與壓力**：夜間平均 HRV（`ms`）與靜止心率（`bpm`）雙線圖、Body Battery 每日最高／最低折線圖與每日壓力折線圖。
+- **恢復與壓力**：Garmin EPOC 負荷總覽（近 7 天總負荷、急慢性負荷比 ACWR、最新單日 EPOC）、**近 30 天每日 EPOC 與 7 日滾動累積負荷圖表**，以及夜間平均 HRV（`ms`）與靜止心率（`bpm`）雙線圖、Body Battery 每日最高／最低折線圖與每日壓力折線圖。
 - **步數與身體組成**：近 30 天每日步數達標著色柱狀圖、全部歷史 VO2 Max（最大攝氧量）變化折線圖（點選／拖曳任一點即顯示當日 Strava 活動捷徑與「在日曆中檢視」／「在活動清單中檢視」快速跳轉按鈕）、最新體重／BMI／體脂與 Garmin 體能年齡。
 
 ### 4. 資料完整度 (`sync.html`, `#page-sync`)

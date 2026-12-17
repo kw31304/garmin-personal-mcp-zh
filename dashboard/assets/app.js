@@ -36,6 +36,22 @@
     Other: "#94a3b8",
   };
 
+  const TE_LABELS = {
+    LACTATE_THRESHOLD: "乳酸閾值",
+    TEMPO: "節奏耐力",
+    AEROBIC_BASE: "有氧基礎",
+    VO2_MAX: "最大攝氧量",
+    ANAEROBIC_CAPACITY: "無氧耐力",
+    SPEED: "速度訓練",
+    RECOVERY: "恢復騎乘",
+    NO_BENEFIT: "無顯著負荷",
+    OVERREACHING: "過度負荷",
+  };
+
+  function fmtTeLabel(lbl) {
+    return lbl ? (TE_LABELS[lbl] || lbl) : "";
+  }
+
   function esc(v) {
     if (v === null || v === undefined) return "";
     return String(v).replace(/[&<>"']/g, c => ({
@@ -576,8 +592,8 @@
     const startOffset = (firstDay.getDay() + 6) % 7;
     const todayIso = new Date().toISOString().slice(0, 10);
 
-    let mActs = 0, mSec = 0, mKm = 0, mElev = 0;
-    const mSleep = [], mHrv = [], mRhr = [], mSteps = [];
+    let mActs = 0, mSec = 0, mKm = 0, mElev = 0, mStravaCal = 0, mEpocSum = 0, mEpocDays = 0;
+    const mSleep = [], mHrv = [], mRhr = [], mSteps = [], mCalTot = [], mCalAct = [], mCalRest = [];
     for (let d = 1; d <= daysInMonth; d++) {
       const dIso = `${CAL_MONTH}-${String(d).padStart(2, "0")}`;
       (actsByDate[dIso] || []).forEach(a => {
@@ -585,6 +601,7 @@
         mSec += Number(a.moving_seconds || 0);
         mKm += Number(a.distance_km || 0);
         mElev += Number(a.elevation_gain_m || 0);
+        if (a.calories) mStravaCal += Number(a.calories);
       });
       const h = healthByDate[dIso];
       if (h) {
@@ -592,10 +609,15 @@
         if (h.hrv !== undefined) mHrv.push(h.hrv);
         if (h.rhr !== undefined) mRhr.push(h.rhr);
         if (h.steps !== undefined) mSteps.push(h.steps);
+        if (h.cal_tot !== undefined) mCalTot.push(h.cal_tot);
+        if (h.cal_act !== undefined) mCalAct.push(h.cal_act);
+        if (h.cal_rest !== undefined) mCalRest.push(h.cal_rest);
+        if (h.epoc !== undefined) { mEpocSum += Number(h.epoc); mEpocDays += 1; }
       }
     }
     const avg = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length) : null;
     const mSleepAvg = avg(mSleep), mHrvAvg = avg(mHrv), mRhrAvg = avg(mRhr), mStepsAvg = avg(mSteps);
+    const mCalTotAvg = avg(mCalTot), mCalActAvg = avg(mCalAct), mCalRestAvg = avg(mCalRest);
 
     const monthOpts = months.map(ym => `<option value="${ym}" ${ym === CAL_MONTH ? "selected" : ""}>${ym.replace("-", " 年 ")} 月</option>`).join("");
     const curIdx = months.indexOf(CAL_MONTH);
@@ -618,10 +640,13 @@
         h.sl_h !== undefined ? `<span style="color:#6366f1">${h.sl_h.toFixed(1)}h</span>` : "",
         h.hrv !== undefined ? `<span style="color:#10b981">${h.hrv}ms</span>` : "",
         h.rhr !== undefined && h.hrv === undefined ? `<span style="color:#f43f5e">${h.rhr}♥</span>` : "",
+        h.epoc !== undefined ? `<span style="color:var(--garmin)" title="Garmin 運動負荷 EPOC：${h.epoc}">${Math.round(h.epoc)}EP</span>` : "",
+        h.cal_tot !== undefined ? `<span style="color:var(--amber)" title="Garmin 每日熱量：靜態 ${h.cal_rest ?? "—"} / 動態 ${h.cal_act ?? "—"} / 總 ${h.cal_tot} kcal">${h.cal_tot}卡</span>` : "",
       ].filter(Boolean).join(" ") : "";
 
       const dots = [
         ...list.slice(0, 3).map(a => `<span class="cal-dot" style="background:${sportColor(a.type)}"></span>`),
+        h && h.epoc !== undefined ? `<span class="cal-dot" style="background:#f59e0b"></span>` : "",
         h && h.sl_h !== undefined ? `<span class="cal-dot" style="background:#818cf8"></span>` : "",
         h && h.hrv !== undefined ? `<span class="cal-dot" style="background:#10b981"></span>` : "",
       ].join("");
@@ -657,6 +682,7 @@
                 <div>均心<strong>${a.avg_hr ? Math.round(a.avg_hr) + " bpm" : "—"}</strong></div>
                 <div>均功<strong>${a.avg_watts ? Math.round(a.avg_watts) + " W" : "—"}</strong></div>
                 <div>均速<strong>${a.avg_speed_kmh ? a.avg_speed_kmh + " km/h" : "—"}</strong></div>
+                <div>卡路里<strong>${a.calories !== null && a.calories !== undefined ? `${Number(a.calories).toLocaleString()} kcal` : (a.kilojoules ? `${Math.round(a.kilojoules).toLocaleString()} kJ` : "—")}</strong></div>
               </div>
             </div>`).join("")
         : `<div class="empty-note">當日無 Strava 運動紀錄（休息日）</div>`;
@@ -671,6 +697,11 @@
           <div class="health-chip">平均壓力<strong>${selHealth.st !== undefined ? selHealth.st : "—"}</strong></div>
           <div class="health-chip">步數<strong>${selHealth.steps !== undefined ? selHealth.steps.toLocaleString() : "—"}</strong></div>
           <div class="health-chip">飲水<strong>${selHealth.hyd !== undefined ? `${selHealth.hyd} ml` : "—"}</strong></div>
+          <div class="health-chip">靜態卡路里<strong>${selHealth.cal_rest !== undefined ? `${selHealth.cal_rest.toLocaleString()} kcal` : "—"}</strong></div>
+          <div class="health-chip">動態卡路里<strong>${selHealth.cal_act !== undefined ? `${selHealth.cal_act.toLocaleString()} kcal` : "—"}</strong></div>
+          <div class="health-chip">總卡路里<strong>${selHealth.cal_tot !== undefined ? `${selHealth.cal_tot.toLocaleString()} kcal` : "—"}</strong></div>
+          <div class="health-chip">Garmin EPOC 負荷<strong>${selHealth.epoc !== undefined ? selHealth.epoc : "—"}</strong></div>
+          <div class="health-chip">有氧／無氧效益<strong>${selHealth.aero_te !== undefined ? `${selHealth.aero_te} / ${selHealth.anaero_te ?? "—"}${selHealth.te_lbl ? `（${esc(fmtTeLabel(selHealth.te_lbl))}）` : ""}` : "—"}</strong></div>
           <div class="health-chip">體重 / VO2<strong>${selHealth.wt !== undefined ? `${selHealth.wt} kg` : "—"} / ${selHealth.vo2 !== undefined ? selHealth.vo2 : "—"}</strong></div>
         </div>` : `<div class="empty-note">當日無 Garmin 健康紀錄</div>`;
 
@@ -708,8 +739,8 @@
         </div>
 
         <div class="cal-summary${fadeCls}">
-          <span><strong style="color:var(--strava)">Strava 本月</strong>：${mActs} 次 ｜ ${(mSec / 3600).toFixed(1)} 小時 ｜ ${mKm.toFixed(1)} km ｜ 爬升 ${Math.round(mElev).toLocaleString()} m</span>
-          <span><strong style="color:var(--garmin)">Garmin 月均</strong>：睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} ｜ HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} ｜ 靜止心率 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} ｜ 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"}</span>
+          <span><strong style="color:var(--strava)">Strava 本月</strong>：${mActs} 次 ｜ ${(mSec / 3600).toFixed(1)} 小時 ｜ ${mKm.toFixed(1)} km ｜ 爬升 ${Math.round(mElev).toLocaleString()} m${mStravaCal > 0 ? ` ｜ 活動消耗 ${Math.round(mStravaCal).toLocaleString()} kcal` : ""}</span>
+          <span><strong style="color:var(--garmin)">Garmin 月均</strong>：睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} ｜ HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} ｜ 靜止心率 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} ｜ 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} ｜ 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜態 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動態 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）kcal` : "—"}${mEpocDays > 0 ? ` ｜ 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
         </div>
 
         <div class="cal-stage" id="cal-stage">
@@ -1091,7 +1122,7 @@
           </div>
           <div class="legend-list">${ratioLegend}</div>
         </div>
-        <div class="section-title">訓練量趨勢圖<span class="section-sub">近 12 週 / 近 12 個月（單位：小時）</span></div>
+        <div class="section-title">訓練量趨勢圖<span class="section-sub">近 12 週 / 近 12 個月（單位：小時）＋ Garmin EPOC 週負荷</span></div>
         <div class="grid-2">
           <div class="card">
             <div class="kpi-label">每週總運動時數（近 12 週）</div>
@@ -1108,6 +1139,16 @@
             })}
           </div>
         </div>
+        ${(DATA.garmin && DATA.garmin.epoc_summary) ? `
+          <div class="card" style="margin-top:14px">
+            <div class="kpi-label">Garmin 每週總 EPOC 運動負荷（近 12 週）</div>
+            ${renderBarChart("chart-epoc-12w", DATA.garmin.epoc_weekly_12 || [], {
+              valueKey: "epoc", labelKey: "label",
+              color: d => (d.epoc || 0) >= 600 ? "#f43f5e" : (d.epoc || 0) >= 300 ? "#f59e0b" : "#00b4d8",
+              unit: "EPOC",
+              tipFormatter: d => `${d.week_start} 週：EPOC ${d.epoc}（${d.count} 筆 Garmin 活動）`,
+            })}
+          </div>` : ""}
       </div>
 
       <div id="sub-sp-history" class="subpanel">
@@ -1281,6 +1322,41 @@
       </div>
 
       <div id="sub-hl-recovery" class="subpanel">
+        ${g.epoc_summary ? `
+          <div class="section-title">Garmin 運動負荷（EPOC）總覽<span class="section-sub">依已同步 ${g.epoc_summary.total_activities} 筆 Garmin 活動計算</span></div>
+          <div class="grid-3">
+            <div class="card">
+              <div class="kpi-label">近 7 天 EPOC 總負荷</div>
+              <div class="kpi-val" style="color:var(--garmin)">${g.epoc_summary.load_7d}</div>
+              <div class="kpi-foot">28 天總計 ${g.epoc_summary.load_28d} ｜ 週均 ${g.epoc_summary.weekly_avg_28d}</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">急慢性負荷比（ACWR）</div>
+              <div class="kpi-val" style="color:${g.epoc_summary.acwr !== null ? (g.epoc_summary.acwr > 1.5 ? "var(--rose)" : g.epoc_summary.acwr >= 0.8 ? "var(--green)" : "var(--amber)") : "var(--muted)"}">${g.epoc_summary.acwr ?? "—"}</div>
+              <div class="kpi-foot">建議甜區 0.80–1.30（7日負荷 ÷ 28日週均）</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">最新單日 EPOC 負荷</div>
+              <div class="kpi-val" style="color:var(--amber)">${g.epoc_summary.latest_epoc ?? "—"}</div>
+              <div class="kpi-foot">${esc(g.epoc_summary.latest_date || "—")}${g.epoc_summary.latest_te_lbl ? ` ｜ ${esc(fmtTeLabel(g.epoc_summary.latest_te_lbl))}` : ""}</div>
+            </div>
+          </div>
+          <div class="grid-2" style="margin-top:14px">
+            <div class="card">
+              <div class="kpi-label">每日運動負荷 EPOC（近 30 天）</div>
+              ${renderBarChart("chart-epoc-30d", g.days_30, {
+                valueKey: "epoc", labelKey: "label",
+                color: d => (d.epoc || 0) >= 200 ? "#f43f5e" : (d.epoc || 0) >= 100 ? "#f59e0b" : "#00b4d8",
+                unit: "EPOC",
+                tipFormatter: d => `${d.date}：EPOC ${d.epoc ?? 0}（近7日累積 ${d.epoc_7d ?? 0}）`,
+              })}
+            </div>
+            <div class="card">
+              <div class="kpi-label">7 日滾動累積負荷 EPOC（近 30 天）</div>
+              ${renderLineChart("chart-epoc-7d", g.days_30, [{ key: "epoc_7d", label: "7日負荷", color: "#a855f7" }], "EPOC")}
+            </div>
+          </div>
+        ` : ""}
         <div class="section-title">恢復指標與壓力趨勢（近 30 天）</div>
         <div class="grid-2">
           <div class="card">

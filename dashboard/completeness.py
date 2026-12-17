@@ -36,6 +36,7 @@ def audit_garmin_raw(data_dir: Path, today: date) -> dict[str, Any]:
         ("vo2_max", "VO2 Max", "sparse"),
         ("hydration", "飲水與補水紀錄", "sparse"),
         ("wellness_activity_summaries", "健康活動摘要", "sparse"),
+        ("activities", "運動負荷 EPOC 摘要", "sparse"),
         ("effective_weight_goals", "體重目標", "sparse"),
         ("fitness_age", "體能年齡", "snapshot"),
         ("heart_rate_zones", "心率區間設定", "snapshot"),
@@ -126,6 +127,12 @@ def audit_garmin_raw(data_dir: Path, today: date) -> dict[str, Any]:
                     d = (r.get("startTimeLocal") or r.get("calendarDate") or "")[:10]
                     if d:
                         dates_map[ep].add(d)
+            elif ep == "activities" and isinstance(payload, dict):
+                for r in (payload.get("activities") or {}).values():
+                    if isinstance(r, dict):
+                        d = str(r.get("startTimeLocal") or r.get("startTimeGMT") or "")[:10]
+                        if d:
+                            dates_map[ep].add(d)
             elif ep in ("heart_rate_zones", "user_profile_settings", "activity_types"):
                 dates_map[ep].add(today.isoformat())
             elif ep in ("daily_sleep", "daily_hrv", "daily_spo2", "daily_heart_rate"):

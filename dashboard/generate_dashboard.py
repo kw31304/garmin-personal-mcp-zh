@@ -185,10 +185,19 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
 
     # Full-history daily calendar map for training calendar
     calendar_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    detail_dir = strava_dir / "activities"
     for a in acts:
         d_str = act_date(a)
         if d_str:
-            calendar_by_date[d_str].append(slim_strava_activity(a))
+            item = slim_strava_activity(a)
+            aid = item.get("activity_id")
+            if aid:
+                det_path = detail_dir / str(aid) / "detail.json"
+                if det_path.is_file():
+                    det = read_json(det_path, {}) or {}
+                    if det.get("calories") is not None:
+                        item["calories"] = int(round(float(det["calories"])))
+            calendar_by_date[d_str].append(item)
 
     # Daily workout map for last 30 days
     daily_workouts: dict[str, dict[str, Any]] = defaultdict(lambda: {"hours": 0.0, "km": 0.0, "count": 0, "suffer": 0.0})
@@ -290,9 +299,10 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
             if d and vals:
                 bb_by_date[d] = {"high": max(vals), "low": min(vals)}
 
-    # Daily summaries (resting HR + stress)
+    # Daily summaries (resting HR + stress + calories)
     rhr_by_date: dict[str, int] = {}
     stress_by_date: dict[str, int] = {}
+    cal_by_date: dict[str, dict[str, int]] = {}
     for chunk in _load_garmin_chunks(raw_dir, "daily_summaries"):
         rows = chunk.get("data", []) if isinstance(chunk, dict) else []
         for r in rows:
@@ -301,10 +311,18 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
                 continue
             rhr = (r.get("heartRate") or {}).get("restingValue")
             st = (r.get("stress") or {}).get("avgLevel")
+            cals = r.get("calories") or {}
             if rhr is not None:
                 rhr_by_date[d] = rhr
             if st is not None and st >= 0:
                 stress_by_date[d] = st
+            if cals.get("burnedTotal") is not None:
+                cal_entry: dict[str, int] = {"tot": int(round(float(cals["burnedTotal"])))}
+                if cals.get("burnedActive") is not None:
+                    cal_entry["act"] = int(round(float(cals["burnedActive"])))
+                if cals.get("burnedResting") is not None:
+                    cal_entry["rest"] = int(round(float(cals["burnedResting"])))
+                cal_by_date[d] = cal_entry
 
     # Steps
     steps_by_date: dict[str, dict[str, Any]] = {}
@@ -319,14 +337,52 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
                     "goal": r.get("stepGoal"),
                 }
 
-    # Build 30-day aligned series
+    # Garmin Activities EPOC & Training Effects
+    g_act_idx = read_json(raw_dir / "activities" / "activities_index.json", {}) or {}
+    g_acts = list((g_act_idx.get("activities") or {}).values())
+    epoc_by_date: dict[str, dict[str, Any]] = {}
+    epoc_act_count = 0
+    for a in g_acts:
+        if not isinstance(a, dict):
+            continue
+        d_str = str(a.get("startTimeLocal") or a.get("startTimeGMT") or "")[:10]
+        load = a.get("activityTrainingLoad")
+        aero = a.get("aerobicTrainingEffect")
+        anaero = a.get("anaerobicTrainingEffect")
+        lbl = a.get("trainingEffectLabel")
+        if not d_str or load is None:
+            continue
+        epoc_act_count += 1
+        cur = epoc_by_date.setdefault(d_str, {"epoc": 0.0, "cnt": 0, "aero_te": None, "anaero_te": None, "te_lbl": None})
+        cur["epoc"] = round(cur["epoc"] + float(load), 1)
+        cur["cnt"] += 1
+        if aero is not None:
+            av = round(float(aero), 1)
+            if cur["aero_te"] is None or av > cur["aero_te"]:
+                cur["aero_te"] = av
+                if lbl:
+                    cur["te_lbl"] = lbl
+        if anaero is not None:
+            nv = round(float(anaero), 1)
+            if cur["anaero_te"] is None or nv > cur["anaero_te"]:
+                cur["anaero_te"] = nv
+        if not cur["te_lbl"] and lbl:
+            cur["te_lbl"] = lbl
+
+    # Build 30-day aligned series (including daily EPOC & 7-day rolling EPOC)
     days_30 = []
     for i in range(29, -1, -1):
-        d_iso = (today - timedelta(days=i)).isoformat()
+        d_obj = today - timedelta(days=i)
+        d_iso = d_obj.isoformat()
         sl = sleep_by_date.get(d_iso) or {}
         hv = hrv_by_date.get(d_iso) or {}
         bb = bb_by_date.get(d_iso) or {}
         st = steps_by_date.get(d_iso) or {}
+        ep = epoc_by_date.get(d_iso) or {}
+        roll_7 = sum(
+            (epoc_by_date.get((d_obj - timedelta(days=off)).isoformat()) or {}).get("epoc", 0.0)
+            for off in range(7)
+        )
         days_30.append({
             "date": d_iso,
             "label": d_iso[5:],
@@ -340,7 +396,46 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
             "stress": stress_by_date.get(d_iso),
             "steps": st.get("steps"),
             "step_goal": st.get("goal"),
+            "epoc": ep.get("epoc"),
+            "epoc_7d": round(roll_7, 1) if epoc_act_count > 0 else None,
         })
+
+    # Weekly EPOC (last 12 ISO weeks, Monday-start)
+    cur_monday = today - timedelta(days=today.weekday())
+    epoc_wk_order = []
+    epoc_wk_buckets: dict[str, dict[str, Any]] = {}
+    for i in range(11, -1, -1):
+        wk_start = cur_monday - timedelta(days=i * 7)
+        key = wk_start.isoformat()
+        epoc_wk_order.append(key)
+        epoc_wk_buckets[key] = {"label": wk_start.strftime("%m/%d"), "week_start": key, "epoc": 0.0, "count": 0}
+    for d_iso, ep in epoc_by_date.items():
+        try:
+            d_obj = date.fromisoformat(d_iso)
+        except ValueError:
+            continue
+        wk_key = (d_obj - timedelta(days=d_obj.weekday())).isoformat()
+        if wk_key in epoc_wk_buckets:
+            b = epoc_wk_buckets[wk_key]
+            b["epoc"] = round(b["epoc"] + float(ep["epoc"]), 1)
+            b["count"] += int(ep["cnt"])
+    epoc_weekly_12 = [epoc_wk_buckets[k] for k in epoc_wk_order]
+
+    load_7d = round(sum((epoc_by_date.get((today - timedelta(days=off)).isoformat()) or {}).get("epoc", 0.0) for off in range(7)), 1)
+    load_28d = round(sum((epoc_by_date.get((today - timedelta(days=off)).isoformat()) or {}).get("epoc", 0.0) for off in range(28)), 1)
+    weekly_avg_28d = round(load_28d / 4.0, 1)
+    epoc_dates_sorted = sorted(epoc_by_date)
+    latest_epoc_date = epoc_dates_sorted[-1] if epoc_dates_sorted else None
+    epoc_summary = {
+        "total_activities": epoc_act_count,
+        "load_7d": load_7d,
+        "load_28d": load_28d,
+        "weekly_avg_28d": weekly_avg_28d,
+        "acwr": round(load_7d / weekly_avg_28d, 2) if weekly_avg_28d > 0 else None,
+        "latest_date": latest_epoc_date,
+        "latest_epoc": epoc_by_date[latest_epoc_date]["epoc"] if latest_epoc_date else None,
+        "latest_te_lbl": epoc_by_date[latest_epoc_date]["te_lbl"] if latest_epoc_date else None,
+    } if epoc_act_count > 0 else None
 
     # Weight
     weight_by_date: dict[str, dict[str, Any]] = {}
@@ -410,6 +505,8 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
         | set(weight_by_date)
         | set(vo2_by_date)
         | set(hydration_by_date)
+        | set(cal_by_date)
+        | set(epoc_by_date)
     )
     calendar_health: dict[str, dict[str, Any]] = {}
     for d in sorted(all_health_dates):
@@ -450,6 +547,23 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
             entry["vo2"] = vo2_by_date[d]
         if d in hydration_by_date:
             entry["hyd"] = hydration_by_date[d]
+        cal = cal_by_date.get(d)
+        if cal:
+            entry["cal_tot"] = cal["tot"]
+            if "act" in cal:
+                entry["cal_act"] = cal["act"]
+            if "rest" in cal:
+                entry["cal_rest"] = cal["rest"]
+        ep = epoc_by_date.get(d)
+        if ep:
+            entry["epoc"] = ep["epoc"]
+            entry["epoc_cnt"] = ep["cnt"]
+            if ep.get("aero_te") is not None:
+                entry["aero_te"] = ep["aero_te"]
+            if ep.get("anaero_te") is not None:
+                entry["anaero_te"] = ep["anaero_te"]
+            if ep.get("te_lbl"):
+                entry["te_lbl"] = ep["te_lbl"]
         if entry:
             calendar_health[d] = entry
 
@@ -479,6 +593,8 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
         "weight": weight_list,
         "vo2_max": vo2_list,
         "fitness_age": fitness_age,
+        "epoc_summary": epoc_summary,
+        "epoc_weekly_12": epoc_weekly_12,
         "calendar_health": calendar_health,
     }
 

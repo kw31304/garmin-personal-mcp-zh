@@ -187,6 +187,26 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                 [{"calendarDate": "2026-12-13", "sleepTimeSeconds": 25200}],
             )
             config.write_json(
+                root / "garmin" / "raw" / "daily_summaries" / "2026-12-10_2026-12-14.json",
+                {"data": [{"calendarDate": "2026-12-13", "calories": {"burnedResting": 1900, "burnedActive": 520, "burnedTotal": 2420}}]},
+            )
+            config.write_json(
+                root / "garmin" / "raw" / "activities" / "activities_index.json",
+                {
+                    "full_history_synced": True,
+                    "activities": {
+                        "9001": {
+                            "activityId": "9001",
+                            "startTimeLocal": "2026-12-13 08:00:00",
+                            "activityTrainingLoad": 145.5,
+                            "aerobicTrainingEffect": 3.8,
+                            "anaerobicTrainingEffect": 0.7,
+                            "trainingEffectLabel": "LACTATE_THRESHOLD",
+                        }
+                    },
+                },
+            )
+            config.write_json(
                 root / "garmin" / "raw" / "hrv_summaries" / "2026-12-10_2026-12-14.json",
                 {"error": "HTTP 429"},
             )
@@ -210,6 +230,17 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
             self.assertEqual(comp["strava"]["details_cached"], 1)
             self.assertEqual(comp["strava"]["details_missing"], 1)
             self.assertEqual(comp["strava"]["details_pct"], 50.0)
+
+            import generate_dashboard
+
+            g_agg = generate_dashboard.aggregate_garmin(root, date(2026, 12, 14))
+            cal_day = g_agg["calendar_health"]["2026-12-13"]
+            self.assertEqual(cal_day["cal_rest"], 1900)
+            self.assertEqual(cal_day["cal_act"], 520)
+            self.assertEqual(cal_day["cal_tot"], 2420)
+            self.assertEqual(cal_day["epoc"], 145.5)
+            self.assertEqual(cal_day["aero_te"], 3.8)
+            self.assertEqual(g_agg["epoc_summary"]["load_7d"], 145.5)
 
             html_path = root / "index.html"
             httpd = ThreadingHTTPServer(("127.0.0.1", 0), serve.make_handler(root, html_path))
