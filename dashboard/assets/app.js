@@ -12,16 +12,30 @@
   function scrollStorageKey(pageKey, subId) {
     return subId ? `gs_scroll_${pageKey}_${subId}` : `gs_scroll_${pageKey}`;
   }
-  function saveScrollNow(pageKey) {
+  function getDocScrollY() {
+    return window.scrollY || window.pageYOffset || document.documentElement?.scrollTop || document.body?.scrollTop || 0;
+  }
+  function setDocScrollY(y, smooth = false) {
+    const top = Number.isFinite(y) && y > 0 ? y : 0;
+    if (typeof window.scrollTo === "function") {
+      try {
+        window.scrollTo({ top, left: 0, behavior: smooth ? "smooth" : "auto" });
+      } catch (_) {
+        window.scrollTo(0, top);
+      }
+    }
+    if (document.documentElement) document.documentElement.scrollTop = top;
+    if (document.body) document.body.scrollTop = top;
     const shell = document.getElementById("app-shell");
-    if (shell) ssSet(scrollStorageKey(pageKey, ACTIVE_SUBTAB), Math.round(shell.scrollTop || 0));
+    if (shell) shell.scrollTop = top;
+  }
+  function saveScrollNow(pageKey) {
+    ssSet(scrollStorageKey(pageKey, ACTIVE_SUBTAB), Math.round(getDocScrollY()));
   }
   function restoreScrollNow(pageKey, subId) {
-    const shell = document.getElementById("app-shell");
-    if (!shell) return;
     const raw = ssGet(scrollStorageKey(pageKey, subId));
     const y = raw !== null ? Number(raw) : 0;
-    shell.scrollTop = Number.isFinite(y) && y > 0 ? y : 0;
+    setDocScrollY(Number.isFinite(y) && y > 0 ? y : 0, false);
   }
 
   const SPORT_COLORS = {
@@ -163,10 +177,14 @@
   function renderLineChart(containerId, items, seriesList, unit, opts) {
     const W = 560, H = 195, padL = 36, padR = 12, padT = 16, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
+    const tl = opts && opts.targetLine && opts.targetLine.value !== null && opts.targetLine.value !== undefined && !Number.isNaN(Number(opts.targetLine.value))
+      ? { value: Number(opts.targetLine.value), label: opts.targetLine.label || "目標", color: opts.targetLine.color || "#10b981" }
+      : null;
     const allVals = [];
     items.forEach(d => seriesList.forEach(s => {
       if (d[s.key] !== null && d[s.key] !== undefined) allVals.push(Number(d[s.key]));
     }));
+    if (tl) allVals.push(tl.value);
     if (!allVals.length) return `<div class="empty-note">尚無資料</div>`;
 
     let minV = Math.min(...allVals);
@@ -217,9 +235,18 @@
              `</g>`;
     }).join("");
 
+    const targetSvg = tl
+      ? (() => {
+          const ty = mapY(tl.value);
+          return `<line x1="${padL}" y1="${ty.toFixed(1)}" x2="${W - padR}" y2="${ty.toFixed(1)}" stroke="${tl.color}" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.88" />` +
+                 `<text x="${W - padR}" y="${Math.max(padT + 9, ty - 4).toFixed(1)}" text-anchor="end" fill="${tl.color}" font-size="9.5" font-weight="600">${esc(tl.label)}</text>`;
+        })()
+      : "";
+
     return `<div class="chart-wrap" id="${containerId}">
       <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="line" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
         ${gridLines}
+        ${targetSvg}
         <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
         ${paths}
         ${hitTargets}
@@ -395,9 +422,8 @@
     tabHost.querySelectorAll(".subtab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
         const target = btn.dataset.sub;
-        const shell = document.getElementById("app-shell");
         if (target === ACTIVE_SUBTAB) {
-          if (shell) shell.scrollTop = 0;
+          setDocScrollY(0, true);
           saveScrollNow(pageKey);
           return;
         }
@@ -1039,9 +1065,175 @@
     });
   }
 
+  const STARRED_GROUP_COLORS = ["#fc5200", "#0ea5e9", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#64748b"];
+  const STARRED_PREFS_LS_KEY = "gs_starred_prefs_v1";
+
+  function fmtDurSec(sec) {
+    if (sec === null || sec === undefined || Number.isNaN(Number(sec))) return "";
+    const total = Math.max(0, Math.round(Number(sec)));
+    if (total <= 0) return "";
+    const h = Math.floor(total / 3600);
+    const rem = total % 3600;
+    const m = Math.floor(rem / 60);
+    const s = rem % 60;
+    const pad = n => String(n).padStart(2, "0");
+    return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+  }
+
+  function parseTargetSeconds(raw) {
+    const str = String(raw || "").trim();
+    if (!str) return null;
+    if (/^\d+$/.test(str)) {
+      const n = Number(str);
+      return n > 0 ? n : null;
+    }
+    const parts = str.split(":").map(x => x.trim());
+    if (parts.some(p => !/^\d+$/.test(p))) return null;
+    if (parts.length === 2) {
+      const m = Number(parts[0]), s = Number(parts[1]);
+      if (s >= 60) return null;
+      const tot = m * 60 + s;
+      return tot > 0 ? tot : null;
+    }
+    if (parts.length === 3) {
+      const h = Number(parts[0]), m = Number(parts[1]), s = Number(parts[2]);
+      if (m >= 60 || s >= 60) return null;
+      const tot = h * 3600 + m * 60 + s;
+      return tot > 0 ? tot : null;
+    }
+    return null;
+  }
+
+  function normalizeStarredPrefs(raw) {
+    const src = raw && typeof raw === "object" ? raw : {};
+    const rawGroups = Array.isArray(src.groups) ? src.groups : [];
+    const seen = new Set();
+    const groups = [];
+    rawGroups.forEach((g, idx) => {
+      if (!g || typeof g !== "object") return;
+      const name = String(g.name || "").trim().slice(0, 40);
+      if (!name) return;
+      let gid = String(g.id || "").trim();
+      if (!gid || seen.has(gid)) {
+        gid = `grp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+      }
+      seen.add(gid);
+      const color = /^#[0-9a-fA-F]{6}$/.test(String(g.color || "").trim())
+        ? String(g.color).trim().toLowerCase()
+        : STARRED_GROUP_COLORS[0];
+      const ord = Number.isFinite(Number(g.order)) ? Number(g.order) : idx;
+      groups.push({ id: gid, name, color, order: ord });
+    });
+    groups.sort((a, b) => (a.order - b.order) || a.name.localeCompare(b.name, "zh-Hant"));
+    groups.forEach((g, i) => { g.order = i; });
+
+    const validGids = new Set(groups.map(g => g.id));
+    const rawSegs = src.segments && typeof src.segments === "object" ? src.segments : {};
+    const segments = {};
+    Object.entries(rawSegs).forEach(([rawSid, val]) => {
+      const sid = String(rawSid || "").trim();
+      if (!sid || !val || typeof val !== "object") return;
+      const cleaned = {};
+      const cname = String(val.custom_name || "").trim().slice(0, 80);
+      if (cname) cleaned.custom_name = cname;
+      const gid = String(val.group_id || "").trim();
+      if (gid && validGids.has(gid)) cleaned.group_id = gid;
+      if (val.pinned) cleaned.pinned = true;
+      if (val.hidden) cleaned.hidden = true;
+      if (val.target_seconds !== null && val.target_seconds !== undefined && val.target_seconds !== "") {
+        const ts = Math.round(Number(val.target_seconds));
+        if (Number.isFinite(ts) && ts > 0) cleaned.target_seconds = ts;
+      }
+      const note = String(val.note || "").trim().slice(0, 160);
+      if (note) cleaned.note = note;
+      if (Object.keys(cleaned).length) segments[sid] = cleaned;
+    });
+    return { version: 1, groups, segments };
+  }
+
+  function getStarredPrefs() {
+    const serverPrefs = DATA.strava && DATA.strava.starred_prefs;
+    if (location && location.protocol === "file:") {
+      try {
+        const cached = localStorage.getItem(STARRED_PREFS_LS_KEY);
+        if (cached) return normalizeStarredPrefs(JSON.parse(cached));
+      } catch (_) {}
+    }
+    if (serverPrefs) return normalizeStarredPrefs(serverPrefs);
+    try {
+      const cached = localStorage.getItem(STARRED_PREFS_LS_KEY);
+      if (cached) return normalizeStarredPrefs(JSON.parse(cached));
+    } catch (_) {}
+    return normalizeStarredPrefs({});
+  }
+
+  async function persistStarredPrefs(nextPrefs, onStatus) {
+    const norm = normalizeStarredPrefs(nextPrefs);
+    if (!DATA.strava) DATA.strava = {};
+    DATA.strava.starred_prefs = norm;
+    try { localStorage.setItem(STARRED_PREFS_LS_KEY, JSON.stringify(norm)); } catch (_) {}
+    if (typeof fetch !== "function" || (location && location.protocol === "file:")) {
+      if (onStatus) onStatus("已暫存於此瀏覽器（啟動本機伺服器即可跨裝置同步）");
+      return norm;
+    }
+    if (onStatus) onStatus("儲存中...");
+    try {
+      const resp = await fetch("/api/starred-prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prefs: norm }),
+      });
+      if (resp.ok) {
+        const res = await resp.json();
+        if (res && res.prefs) DATA.strava.starred_prefs = normalizeStarredPrefs(res.prefs);
+        if (onStatus) onStatus("已同步儲存至本機（電腦／手機共用）");
+        return DATA.strava.starred_prefs;
+      }
+    } catch (_) {}
+    if (onStatus) onStatus("已暫存於瀏覽器（連線本機伺服器後即可同步）");
+    return norm;
+  }
+
+  function resolveStarredSegments(rawSegs, prefs) {
+    const p = normalizeStarredPrefs(prefs);
+    const groupById = Object.fromEntries(p.groups.map(g => [g.id, g]));
+    const mapped = (Array.isArray(rawSegs) ? rawSegs : []).map(seg => {
+      const orig = seg.original_name || seg.name || `Segment ${seg.id}`;
+      const pref = p.segments[seg.id] || {};
+      const custom = pref.custom_name || "";
+      const grp = pref.group_id && groupById[pref.group_id] ? groupById[pref.group_id] : null;
+      const tSec = pref.target_seconds > 0 ? Number(pref.target_seconds) : null;
+      return {
+        ...seg,
+        original_name: orig,
+        name: custom || orig,
+        display_name: custom || orig,
+        has_custom_name: Boolean(custom && custom !== orig),
+        group_id: grp ? grp.id : "",
+        group: grp,
+        pinned: Boolean(pref.pinned),
+        hidden: Boolean(pref.hidden),
+        target_seconds: tSec,
+        target_time: tSec ? fmtDurSec(tSec) : null,
+        note: pref.note || "",
+      };
+    });
+    mapped.sort((a, b) => {
+      if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+      const ao = a.group ? a.group.order : 9999;
+      const bo = b.group ? b.group.order : 9999;
+      if (ao !== bo) return ao - bo;
+      if ((b.attempt_count || 0) !== (a.attempt_count || 0)) return (b.attempt_count || 0) - (a.attempt_count || 0);
+      if ((b.vam_best || 0) !== (a.vam_best || 0)) return (b.vam_best || 0) - (a.vam_best || 0);
+      return (b.distance_km || 0) - (a.distance_km || 0);
+    });
+    return mapped;
+  }
+
   function renderSportPage() {
     const el = document.getElementById("page-sport");
     if (!el) return;
+    document.querySelectorAll?.("body > #starred-mgr-panel").forEach(n => n.remove?.());
     const s = DATA.strava;
     const rh = s.ride_highlights;
 
@@ -1099,18 +1291,7 @@
       return `<option value="${mm}" ${HIST_MONTH === mm ? "selected" : ""}>${mm} 月</option>`;
     }).join("");
 
-    const starredSegs = Array.isArray(s.starred_segments) ? s.starred_segments : [];
-    const totalStarredAttempts = starredSegs.reduce((acc, seg) => acc + (seg.attempt_count || 0), 0);
-    const activeStarredCount = starredSegs.filter(seg => (seg.attempt_count || 0) > 0).length;
-    const uphillWithVam = starredSegs.filter(seg => seg.is_uphill && ((seg.official_pr && seg.official_pr.vam) || seg.vam_best));
-    const topVamSeg = uphillWithVam.length
-      ? uphillWithVam.reduce((best, cur) => {
-          const bv = (best.official_pr && best.official_pr.vam) || best.vam_best || 0;
-          const cv = (cur.official_pr && cur.official_pr.vam) || cur.vam_best || 0;
-          return cv > bv ? cur : best;
-        })
-      : null;
-    const topVamVal = topVamSeg ? ((topVamSeg.official_pr && topVamSeg.official_pr.vam) || topVamSeg.vam_best) : null;
+    const rawStarredSegs = Array.isArray(s.starred_segments) ? s.starred_segments : [];
 
     const sportRecRows = s.sport_records.map(r => `
       <tr>
@@ -1200,41 +1381,26 @@
 
       <div id="sub-sp-starred" class="subpanel">
         <div class="section-title">Strava 星號路段表現追蹤<span class="section-sub">以 /segments/starred 清單比對本機 ${s.total_activities || 0} 筆活動路段明細</span></div>
-        ${starredSegs.length ? `
-          <div class="grid-kpi">
-            <div class="card">
-              <div class="kpi-label">已標記星號路段</div>
-              <div class="kpi-val" style="color:var(--strava)">${starredSegs.length}<span class="kpi-unit">條</span></div>
-              <div class="kpi-foot">${activeStarredCount} 條在本機有挑戰紀錄</div>
-            </div>
-            <div class="card">
-              <div class="kpi-label">累計挑戰次數</div>
-              <div class="kpi-val">${totalStarredAttempts}<span class="kpi-unit">次</span></div>
-              <div class="kpi-foot">跨全部已快取活動 segment_efforts</div>
-            </div>
-            <div class="card">
-              <div class="kpi-label">最高爬坡 VAM（星號 PR）</div>
-              <div class="kpi-val" style="color:var(--amber)">${topVamVal ? topVamVal : '<span style="color:var(--muted)">—</span>'}<span class="kpi-unit">${topVamVal ? "m/h" : ""}</span></div>
-              <div class="kpi-foot">${topVamSeg ? esc(topVamSeg.name) : "尚無爬坡星號路段"}</div>
-            </div>
-          </div>
+        ${rawStarredSegs.length ? `
+          <div class="grid-kpi" id="starred-kpis"></div>
+          <div class="grp-pills-bar" id="starred-group-pills"></div>
 
-          <div class="card" style="margin-top:14px">
+          <div class="card" style="margin-top:12px">
             <div class="ctl-row" style="margin-top:0;margin-bottom:12px;justify-content:space-between">
-              <select class="input-ctl" id="starred-select" style="flex:1;min-width:220px">
-                ${starredSegs.map(seg => `<option value="${esc(seg.id)}">${esc(seg.name)}（${seg.distance_km} km · ${seg.average_grade}% · ${seg.attempt_count} 次）</option>`).join("")}
-              </select>
+              <select class="input-ctl" id="starred-select" style="flex:1;min-width:200px"></select>
               <div class="seg-metric-tabs" id="starred-metric-tabs">
                 <button type="button" class="btn btn-sm seg-metric-btn" data-metric="vam">VAM (m/h)</button>
                 <button type="button" class="btn btn-sm seg-metric-btn" data-metric="speed">均速 (km/h)</button>
                 <button type="button" class="btn btn-sm seg-metric-btn" data-metric="min">耗時 (分)</button>
               </div>
             </div>
+            <div id="starred-quick-edit" style="display:none"></div>
             <div id="starred-detail-box"></div>
           </div>
 
-          <div class="section-title">全部星號路段總覽<span class="section-sub">點擊任一路段即可上方查看歷次趨勢</span></div>
+          <div class="section-title">全部星號路段總覽<span class="section-sub">桌面點擊列查看上方趨勢；手機點擊卡片展開細項</span></div>
           <div class="card" id="starred-overview"></div>
+          <div id="starred-mgr-panel" class="mgr-modal-backdrop" style="display:none" role="dialog" aria-modal="true" aria-label="星號路段管理系統"></div>
         ` : `<div class="card empty-note">尚未同步 Strava 星號路段資料；請在「資料完整度」分頁點擊「同步」抓取 /segments/starred。</div>`}
       </div>
     `;
@@ -1248,12 +1414,23 @@
     ]);
     renderHistoryList();
 
-    if (starredSegs.length) {
+    if (rawStarredSegs.length) {
+      let curPrefs = getStarredPrefs();
+      let curGroupFilter = ssGet("gs_starred_group") || "__all__";
+      let showHidden = ssGet("gs_starred_show_hidden") === "1";
       let curStarredId = ssGet("gs_starred_id");
-      if (!curStarredId || !starredSegs.some(x => x.id === curStarredId)) {
-        curStarredId = starredSegs[0].id;
-      }
       let curMetric = ssGet("gs_starred_metric") || "";
+      let mgrOpen = false;
+      let mgrTab = "segments";
+      let mgrGroupFilter = "__all__";
+      let mgrSearch = "";
+      let mgrNewColor = STARRED_GROUP_COLORS[0];
+      let mgrSelectedIds = new Set();
+      let mgrExpandedTargets = new Set();
+      let quickEditOpen = false;
+      let mgrStatusText = "";
+      let resetAllConfirm = false;
+
       const ATT_SORT_COLS = [
         { key: "date", label: "日期", num: false, def: "desc", get: a => a.start_date_local || a.date || "" },
         { key: "name", label: "所屬活動", num: false, def: "asc", get: a => a.activity_name || "" },
@@ -1287,10 +1464,19 @@
           return String(b.start_date_local || b.date || "").localeCompare(String(a.start_date_local || a.date || ""));
         });
       };
+
+      const kpiBox = el.querySelector("#starred-kpis");
+      const pillsBox = el.querySelector("#starred-group-pills");
       const selEl = el.querySelector("#starred-select");
+      const quickEditBox = el.querySelector("#starred-quick-edit");
+      const mgrPanel = el.querySelector("#starred-mgr-panel");
+      if (mgrPanel && document.body && document.body.appendChild && mgrPanel.parentElement !== document.body) {
+        document.body.appendChild(mgrPanel);
+      }
       const detailBox = el.querySelector("#starred-detail-box");
       const overviewBox = el.querySelector("#starred-overview");
       const metricBtns = [...el.querySelectorAll(".seg-metric-btn")];
+
       const hasSegTotalGain = seg =>
         seg.total_elevation_gain !== null && seg.total_elevation_gain !== undefined && Number(seg.total_elevation_gain) > 0;
       const fmtSegGain = seg =>
@@ -1303,6 +1489,30 @@
           return `<span class="badge badge-green" style="cursor:help" title="騎乘當下達成的個人 PR ${a.pr_rank} 成就（Strava 歷史快照，之後破紀錄不會回頭改寫舊紀錄）">PR ${a.pr_rank}</span>`;
         }
         return "";
+      };
+      const fmtGroupBadge = seg => seg.group
+        ? `<span class="badge" style="border:1px solid ${esc(seg.group.color)};color:${esc(seg.group.color)}"><span class="grp-dot" style="background:${esc(seg.group.color)};margin-right:4px"></span>${esc(seg.group.name)}</span>`
+        : "";
+
+      const getSegState = () => {
+        const allSegs = resolveStarredSegments(rawStarredSegs, curPrefs);
+        const hiddenCount = allSegs.filter(x => x.hidden).length;
+        const basePool = showHidden ? allSegs : allSegs.filter(x => !x.hidden);
+        if (curGroupFilter !== "__all__" && curGroupFilter !== "__ungrouped__" && !curPrefs.groups.some(g => g.id === curGroupFilter)) {
+          curGroupFilter = "__all__";
+          ssSet("gs_starred_group", curGroupFilter);
+        }
+        const filtered = basePool.filter(x => {
+          if (curGroupFilter === "__all__") return true;
+          if (curGroupFilter === "__ungrouped__") return !x.group_id;
+          return x.group_id === curGroupFilter;
+        });
+        const visibleSegs = filtered.length ? filtered : basePool;
+        if (!curStarredId || !visibleSegs.some(x => x.id === curStarredId)) {
+          curStarredId = (visibleSegs[0] || allSegs[0])?.id || "";
+          if (curStarredId) ssSet("gs_starred_id", curStarredId);
+        }
+        return { allSegs, basePool, visibleSegs, hiddenCount };
       };
 
       let openAttKey = null;
@@ -1340,20 +1550,123 @@
         });
       };
 
-      const renderStarredOverview = () => {
+      const renderStarredKpis = ({ allSegs, visibleSegs, hiddenCount }) => {
+        if (!kpiBox) return;
+        const isGroup = curGroupFilter !== "__all__";
+        const curGrp = isGroup ? curPrefs.groups.find(g => g.id === curGroupFilter) : null;
+        const scopeLabel = curGrp ? curGrp.name : (curGroupFilter === "__ungrouped__" ? "未分組路段" : "已標記星號路段");
+        const scopeAtts = visibleSegs.reduce((acc, x) => acc + (x.attempt_count || 0), 0);
+        const scopeActive = visibleSegs.filter(x => (x.attempt_count || 0) > 0).length;
+        const scopeDist = Math.round(visibleSegs.reduce((acc, x) => acc + (x.distance_km || 0), 0) * 10) / 10;
+        const scopeGain = Math.round(visibleSegs.reduce((acc, x) => acc + (hasSegTotalGain(x) ? Number(x.total_elevation_gain) : (x.elev_diff || 0)), 0));
+        const uphill = visibleSegs.filter(x => x.is_uphill && ((x.official_pr && x.official_pr.vam) || x.vam_best));
+        const topSeg = uphill.length
+          ? uphill.reduce((best, cur) => {
+              const bv = (best.official_pr && best.official_pr.vam) || best.vam_best || 0;
+              const cv = (cur.official_pr && cur.official_pr.vam) || cur.vam_best || 0;
+              return cv > bv ? cur : best;
+            })
+          : null;
+        const topVal = topSeg ? ((topSeg.official_pr && topSeg.official_pr.vam) || topSeg.vam_best) : null;
+        kpiBox.innerHTML = `
+          <div class="card">
+            <div class="kpi-label">${curGrp ? `<span class="grp-dot" style="background:${esc(curGrp.color)};margin-right:5px"></span>` : ""}${esc(scopeLabel)}</div>
+            <div class="kpi-val" style="color:var(--strava)">${visibleSegs.length}<span class="kpi-unit">條</span></div>
+            <div class="kpi-foot">${scopeActive} 條有挑戰紀錄${hiddenCount && !showHidden ? ` · 已隱藏 ${hiddenCount} 條` : ` · 合計 ${allSegs.length} 條`}</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">${isGroup ? "群組累計挑戰" : "累計挑戰次數"}</div>
+            <div class="kpi-val">${scopeAtts}<span class="kpi-unit">次</span></div>
+            <div class="kpi-foot">合計距離 ${scopeDist} km · 總爬升 ${scopeGain.toLocaleString()} m</div>
+          </div>
+          <div class="card">
+            <div class="kpi-label">最高爬坡 VAM（星號 PR）</div>
+            <div class="kpi-val" style="color:var(--amber)">${topVal || '<span style="color:var(--muted)">—</span>'}<span class="kpi-unit">${topVal ? "m/h" : ""}</span></div>
+            <div class="kpi-foot">${topSeg ? esc(topSeg.display_name) : "尚無爬坡星號路段"}</div>
+          </div>`;
+      };
+
+      const renderGroupPills = ({ basePool, hiddenCount }) => {
+        if (!pillsBox) return;
+        const ungroupedCnt = basePool.filter(x => !x.group_id).length;
+        const pills = [
+          `<button type="button" class="grp-pill grp-pill-icon${mgrOpen ? " active" : ""}" id="starred-mgr-btn" title="管理路段／群組（自訂名稱、群組與目標時間）" aria-label="管理路段／群組">${ico("sliders", "ico ico-sm")}</button>`,
+          `<button type="button" class="grp-pill${curGroupFilter === "__all__" ? " active" : ""}" data-grp="__all__">全部 (${basePool.length})</button>`,
+          ...curPrefs.groups.map(g => {
+            const cnt = basePool.filter(x => x.group_id === g.id).length;
+            return `<button type="button" class="grp-pill${curGroupFilter === g.id ? " active" : ""}" data-grp="${esc(g.id)}"><span class="grp-dot" style="background:${esc(g.color)}"></span>${esc(g.name)} (${cnt})</button>`;
+          }),
+        ];
+        if (curPrefs.groups.length > 0 || curGroupFilter === "__ungrouped__") {
+          pills.push(`<button type="button" class="grp-pill${curGroupFilter === "__ungrouped__" ? " active" : ""}" data-grp="__ungrouped__">未分組 (${ungroupedCnt})</button>`);
+        }
+        if (hiddenCount > 0) {
+          pills.push(`<button type="button" class="grp-pill${showHidden ? " active" : ""}" id="starred-toggle-hidden">${showHidden ? `隱藏已封存 (${hiddenCount})` : `顯示已隱藏 (${hiddenCount})`}</button>`);
+        }
+        pillsBox.innerHTML = pills.join("");
+        pillsBox.querySelector("#starred-mgr-btn")?.addEventListener("click", () => {
+          mgrOpen = !mgrOpen;
+          resetAllConfirm = false;
+          renderManagerPanel();
+        });
+        pillsBox.querySelectorAll(".grp-pill[data-grp]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            curGroupFilter = btn.dataset.grp;
+            ssSet("gs_starred_group", curGroupFilter);
+            openAttKey = null;
+            refreshStarredWorkspace(false);
+          });
+        });
+        pillsBox.querySelector("#starred-toggle-hidden")?.addEventListener("click", () => {
+          showHidden = !showHidden;
+          ssSet("gs_starred_show_hidden", showHidden ? "1" : "0");
+          refreshStarredWorkspace(false);
+        });
+      };
+
+      const renderStarredSelect = ({ visibleSegs }) => {
+        if (!selEl) return;
+        const optHtml = seg => {
+          const pin = seg.pinned ? "★ " : "";
+          const hid = seg.hidden ? " [隱藏]" : "";
+          return `<option value="${esc(seg.id)}"${seg.id === curStarredId ? " selected" : ""}>${pin}${esc(seg.display_name)}${hid}（${seg.distance_km} km · ${seg.average_grade}% · ${seg.attempt_count} 次）</option>`;
+        };
+        if (curPrefs.groups.length && curGroupFilter === "__all__") {
+          const parts = [];
+          curPrefs.groups.forEach(g => {
+            const items = visibleSegs.filter(x => x.group_id === g.id);
+            if (items.length) parts.push(`<optgroup label="${esc(g.name)}">${items.map(optHtml).join("")}</optgroup>`);
+          });
+          const ungrouped = visibleSegs.filter(x => !x.group_id);
+          if (ungrouped.length) {
+            parts.push(`<optgroup label="未分組">${ungrouped.map(optHtml).join("")}</optgroup>`);
+          }
+          selEl.innerHTML = parts.join("");
+        } else {
+          selEl.innerHTML = visibleSegs.map(optHtml).join("");
+        }
+        selEl.value = curStarredId;
+      };
+
+      const renderStarredOverview = ({ visibleSegs }) => {
         if (!overviewBox) return;
-        const rowsHtml = starredSegs.map(seg => {
+        const rowsHtml = visibleSegs.map(seg => {
           const cat = fmtClimbCat(seg.climb_category);
           const pr = seg.official_pr || seg.best_local;
           const prVam = pr && pr.vam ? `${pr.vam} m/h` : (pr && pr.avg_speed_kmh ? `${pr.avg_speed_kmh} km/h` : "—");
           const lat = seg.latest;
           const latVam = lat && lat.vam ? `${lat.vam} m/h` : (lat && lat.avg_speed_kmh ? `${lat.avg_speed_kmh} km/h` : "—");
           const gainVal = fmtSegGain(seg);
+          const origTip = seg.has_custom_name ? `原名：${seg.original_name}` : "";
           return `
-            <tr class="starred-row${seg.id === curStarredId ? " active" : ""}" data-sid="${esc(seg.id)}">
+            <tr class="starred-row${seg.id === curStarredId ? " active" : ""}" data-sid="${esc(seg.id)}"${seg.hidden ? ' style="opacity:0.62"' : ""}>
               <td>
-                <a class="act-link" href="${esc(seg.url)}" target="_blank" rel="noopener noreferrer">${esc(seg.name)}${ico("external-link", "ico-raw")}</a>
+                ${seg.pinned ? `<span class="pin-star" title="已釘選置頂">★</span>` : ""}
+                ${seg.group ? `<span class="grp-dot" style="background:${esc(seg.group.color)};margin-right:5px" title="${esc(seg.group.name)}"></span>` : ""}
+                <a class="act-link" href="${esc(seg.url)}" target="_blank" rel="noopener noreferrer" title="${esc(origTip)}">${esc(seg.display_name)}${ico("external-link", "ico-raw")}</a>
                 ${cat ? `<span class="badge badge-strava" style="margin-left:4px">${esc(cat)}</span>` : ""}
+                ${seg.target_time ? `<span class="badge badge-green" style="margin-left:4px" title="本地目標時間">目標 ${esc(seg.target_time)}</span>` : ""}
+                ${seg.hidden ? `<span class="badge" style="margin-left:4px">隱藏</span>` : ""}
               </td>
               <td class="num">${seg.distance_km} km</td>
               <td class="num">${seg.average_grade}%</td>
@@ -1364,22 +1677,31 @@
             </tr>`;
         }).join("");
 
-        const cardsHtml = starredSegs.map(seg => {
+        const cardsHtml = visibleSegs.map(seg => {
           const cat = fmtClimbCat(seg.climb_category);
           const pr = seg.official_pr || seg.best_local;
           const lat = seg.latest;
           const gainVal = fmtSegGain(seg);
           const isOpen = openOverviewSid === seg.id;
           return `
-            <div class="compact-acc-card starred-card${seg.id === curStarredId ? " active" : ""}${isOpen ? " open" : ""}" data-acc-key="${esc(seg.id)}">
+            <div class="compact-acc-card starred-card${seg.id === curStarredId ? " active" : ""}${isOpen ? " open" : ""}" data-acc-key="${esc(seg.id)}"${seg.hidden ? ' style="opacity:0.65"' : ""}>
               <div class="compact-acc-line" role="button" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
-                <span class="att-card-name">${esc(seg.name)}</span>
+                ${seg.pinned ? `<span class="pin-star" aria-label="已釘選">★</span>` : ""}
+                ${seg.group ? `<span class="grp-dot" style="background:${esc(seg.group.color)}"></span>` : ""}
+                <span class="att-card-name">${esc(seg.display_name)}</span>
                 ${cat ? `<span class="badge badge-strava">${esc(cat)}</span>` : ""}
                 <span class="att-card-date">${seg.attempt_count}次</span>
                 <strong class="att-card-time">${pr ? esc(pr.elapsed_time) : "—"}</strong>
                 <span class="acc-chev" aria-hidden="true">▾</span>
               </div>
               <div class="compact-acc-body">
+                ${seg.has_custom_name || seg.group || seg.target_time || seg.note ? `
+                  <div class="kpi-foot" style="margin:0 0 8px">
+                    ${seg.has_custom_name ? `原名：${esc(seg.original_name)}` : ""}
+                    ${seg.group ? `${seg.has_custom_name ? " · " : ""}群組：${esc(seg.group.name)}` : ""}
+                    ${seg.target_time ? ` · 目標 ${esc(seg.target_time)}` : ""}
+                    ${seg.note ? ` · ${esc(seg.note)}` : ""}
+                  </div>` : ""}
                 <div class="act-card-metrics">
                   <div>距離<strong>${seg.distance_km} km</strong></div>
                   <div>均坡<strong>${seg.average_grade}%</strong></div>
@@ -1389,7 +1711,7 @@
                   <div>最近<strong>${lat ? `${esc(lat.elapsed_time)} (${lat.date})` : "—"}</strong></div>
                 </div>
                 <div class="compact-acc-links" style="margin-top:8px">
-                  <span>${actLink({ url: seg.url, name: `Strava：${seg.name}` })}</span>
+                  <span>${actLink({ url: seg.url, name: `Strava：${seg.display_name}` })}</span>
                   <button type="button" class="btn btn-sm starred-jump-btn" data-jump-sid="${esc(seg.id)}" style="margin-left:auto">查看歷次趨勢 ↑</button>
                 </div>
               </div>
@@ -1411,10 +1733,9 @@
           openAttKey = null;
           ssSet("gs_starred_id", curStarredId);
           if (selEl) selEl.value = curStarredId;
-          renderStarredDetail();
-          renderStarredOverview();
-          const shell = document.getElementById("app-shell");
-          if (shell) shell.scrollTop = 0;
+          renderStarredDetail(getSegState());
+          renderStarredOverview(getSegState());
+          setDocScrollY(0, true);
         };
         overviewBox.querySelectorAll(".starred-row[data-sid]").forEach(node => {
           node.addEventListener("click", e => {
@@ -1428,9 +1749,9 @@
         bindMobileAccordion(overviewBox, () => openOverviewSid, v => { openOverviewSid = v; });
       };
 
-      const renderStarredDetail = () => {
+      const renderStarredDetail = ({ allSegs, visibleSegs }) => {
         if (!detailBox) return;
-        const seg = starredSegs.find(x => x.id === curStarredId) || starredSegs[0];
+        const seg = visibleSegs.find(x => x.id === curStarredId) || allSegs.find(x => x.id === curStarredId) || visibleSegs[0] || allSegs[0];
         if (!seg) return;
         if (!seg.is_uphill && curMetric === "vam") curMetric = "speed";
         const activeMetric = curMetric || (seg.is_uphill ? "vam" : "speed");
@@ -1445,6 +1766,20 @@
         const cat = fmtClimbCat(seg.climb_category);
         const pr = seg.official_pr || seg.best_local;
         const atts = seg.attempts || [];
+
+        let targetLineSpec = null;
+        if (seg.target_seconds > 0) {
+          if (activeMetric === "min") {
+            const tMin = Math.round((seg.target_seconds / 60) * 100) / 100;
+            targetLineSpec = { value: tMin, label: `目標 ${seg.target_time}`, color: "#10b981" };
+          } else if (activeMetric === "vam" && seg.is_uphill && seg.elev_diff > 0) {
+            const tVam = Math.round(seg.elev_diff / (seg.target_seconds / 3600));
+            targetLineSpec = { value: tVam, label: `目標 ${tVam} m/h (${seg.target_time})`, color: "#10b981" };
+          } else if (activeMetric === "speed" && seg.distance_m > 0) {
+            const tSpd = Math.round(((seg.distance_m / 1000) / (seg.target_seconds / 3600)) * 10) / 10;
+            targetLineSpec = { value: tSpd, label: `目標 ${tSpd} km/h (${seg.target_time})`, color: "#10b981" };
+          }
+        }
 
         let chartHtml = `<div class="empty-note">本機已有 ${atts.length} 次挑戰紀錄（累積 2 次以上即可繪製歷次趨勢折線圖）。</div>`;
         if (atts.length >= 2) {
@@ -1466,21 +1801,42 @@
           chartHtml = renderLineChart("chart-starred", chartItems, [
             { key: metricSpec.key, label: metricSpec.label, color: metricSpec.color },
           ], metricSpec.unit, {
+            targetLine: targetLineSpec,
             tipFormatter: d => `${d.date} ${d.activity_name}：${d.elapsed_time}${d.vam ? ` ｜ VAM ${d.vam} m/h` : ""} ｜ ${d.avg_speed_kmh ?? "—"} km/h${d.avg_hr ? ` ｜ ${Math.round(d.avg_hr)} bpm` : ""}`,
           });
+        }
+
+        let targetFoot = "";
+        if (seg.target_time) {
+          if (pr && pr.elapsed_seconds) {
+            const diff = pr.elapsed_seconds - seg.target_seconds;
+            targetFoot = diff <= 0
+              ? ` ｜ 目標 ${seg.target_time}（已達標 ✓）`
+              : ` ｜ 目標 ${seg.target_time}（距 PR 差 ${fmtDurSec(diff)}）`;
+          } else {
+            targetFoot = ` ｜ 目標 ${seg.target_time}`;
+          }
         }
 
         detailBox.innerHTML = `
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-              <a class="act-link" href="${esc(seg.url)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;font-size:0.96rem">${esc(seg.name)}${ico("external-link", "ico-raw")}</a>
+              ${seg.pinned ? `<span class="pin-star" title="已釘選">★</span>` : ""}
+              <a class="act-link" href="${esc(seg.url)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;font-size:0.96rem">${esc(seg.display_name)}${ico("external-link", "ico-raw")}</a>
+              <button type="button" class="btn btn-sm${quickEditOpen ? " active" : ""}" id="starred-quick-edit-btn" style="padding:3px 8px;min-height:26px;font-size:0.74rem">${quickEditOpen ? "收合編輯" : "✎ 快速編輯"}</button>
+              ${fmtGroupBadge(seg)}
               ${cat ? `<span class="badge badge-strava">${esc(cat)}</span>` : ""}
               <span class="kpi-foot" style="margin:0">${seg.distance_km} km · 均坡 ${seg.average_grade}%${hasSegTotalGain(seg) ? ` · 總爬升 ${seg.total_elevation_gain} m` : ""} · 海拔差異 ${seg.elev_diff > 0 ? `+${seg.elev_diff}` : seg.elev_diff} m</span>
             </div>
             <div class="kpi-foot" style="margin:0">
-              官方 PR：${pr ? `${pr.url ? `<a class="act-link" href="${esc(pr.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(pr.elapsed_time)}</strong></a>` : `<strong>${esc(pr.elapsed_time)}</strong>`}（${esc(pr.date || "—")}${pr.vam ? ` · VAM ${pr.vam} m/h` : ""}）` : "尚無 PR"}
+              官方 PR：${pr ? `${pr.url ? `<a class="act-link" href="${esc(pr.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(pr.elapsed_time)}</strong></a>` : `<strong>${esc(pr.elapsed_time)}</strong>`}（${esc(pr.date || "—")}${pr.vam ? ` · VAM ${pr.vam} m/h` : ""}）` : "尚無 PR"}${esc(targetFoot)}
             </div>
           </div>
+          ${seg.has_custom_name || seg.note ? `
+            <div class="kpi-foot" style="margin:-4px 0 8px">
+              ${seg.has_custom_name ? `Strava 原名：${esc(seg.original_name)}` : ""}
+              ${seg.note ? `${seg.has_custom_name ? " ｜ " : ""}備註：${esc(seg.note)}` : ""}
+            </div>` : ""}
           ${chartHtml}
           ${atts.length ? `
             <details style="margin-top:12px" open>
@@ -1582,27 +1938,485 @@
 
         renderAttList();
         bindChartTips(detailBox);
+        detailBox.querySelector("#starred-quick-edit-btn")?.addEventListener("click", () => {
+          quickEditOpen = !quickEditOpen;
+          renderQuickEditPanel(getSegState());
+          detailBox.querySelector("#starred-quick-edit-btn")?.classList.toggle("active", quickEditOpen);
+          const qBtn = detailBox.querySelector("#starred-quick-edit-btn");
+          if (qBtn) qBtn.textContent = quickEditOpen ? "收合編輯" : "✎ 快速編輯";
+        });
+      };
+
+      const setMgrStatus = msg => {
+        mgrStatusText = msg;
+        el.querySelectorAll(".starred-sync-status").forEach(st => { st.textContent = msg; });
+      };
+
+      const commitPrefs = (nextPrefs, { rebuildMgr = false, rebuildQuick = false } = {}) => {
+        curPrefs = normalizeStarredPrefs(nextPrefs);
+        persistStarredPrefs(curPrefs, setMgrStatus);
+        refreshStarredWorkspace({ rebuildMgr, rebuildQuick });
+      };
+
+      const mutateSegPref = (sid, patch, opts = {}) => {
+        const next = {
+          version: 1,
+          groups: curPrefs.groups.map(g => ({ ...g })),
+          segments: { ...curPrefs.segments },
+        };
+        const prev = { ...(next.segments[sid] || {}) };
+        next.segments[sid] = { ...prev, ...patch };
+        commitPrefs(next, opts);
+      };
+
+      const bindSegPrefControls = (rootEl, { fromQuick = false } = {}) => {
+        if (!rootEl) return;
+        const optsForAction = (structural) => ({
+          rebuildMgr: fromQuick ? true : structural,
+          rebuildQuick: fromQuick ? structural : true,
+        });
+
+        rootEl.querySelectorAll(".mgr-alias-in").forEach(inp => {
+          inp.addEventListener("input", () => {
+            const sid = inp.dataset.msid;
+            const customName = inp.value.trim();
+            mutateSegPref(sid, { custom_name: customName }, optsForAction(false));
+            const rBtn = rootEl.querySelector(`.mgr-reset-btn[data-msid="${sid}"]`);
+            if (rBtn) rBtn.disabled = !customName;
+          });
+        });
+
+        rootEl.querySelectorAll(".mgr-reset-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            mutateSegPref(btn.dataset.msid, { custom_name: "" }, { rebuildMgr: true, rebuildQuick: true });
+          });
+        });
+
+        rootEl.querySelectorAll(".mgr-grp-sel").forEach(sel => {
+          sel.addEventListener("change", () => {
+            mutateSegPref(sel.dataset.msid, { group_id: sel.value }, {
+              rebuildMgr: fromQuick || mgrGroupFilter !== "__all__",
+              rebuildQuick: !fromQuick,
+            });
+          });
+        });
+
+        rootEl.querySelectorAll(".mgr-pin-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const sid = btn.dataset.msid;
+            const cur = Boolean((curPrefs.segments[sid] || {}).pinned);
+            mutateSegPref(sid, { pinned: !cur }, { rebuildMgr: true, rebuildQuick: true });
+          });
+        });
+
+        rootEl.querySelectorAll(".mgr-hide-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const sid = btn.dataset.msid;
+            const cur = Boolean((curPrefs.segments[sid] || {}).hidden);
+            mutateSegPref(sid, { hidden: !cur }, { rebuildMgr: true, rebuildQuick: true });
+          });
+        });
+
+        rootEl.querySelectorAll(".mgr-target-in").forEach(inp => {
+          inp.addEventListener("change", () => {
+            const sid = inp.dataset.msid;
+            const raw = inp.value.trim();
+            const parsed = parseTargetSeconds(raw);
+            if (raw && !parsed) {
+              inp.value = fmtDurSec((curPrefs.segments[sid] || {}).target_seconds);
+              setMgrStatus("目標時間請輸入「分:秒」（如 32:00）或「時:分:秒」");
+              return;
+            }
+            inp.value = parsed ? fmtDurSec(parsed) : "";
+            mutateSegPref(sid, { target_seconds: parsed }, optsForAction(false));
+          });
+        });
+
+        rootEl.querySelectorAll(".mgr-note-in").forEach(inp => {
+          inp.addEventListener("change", () => {
+            mutateSegPref(inp.dataset.msid, { note: inp.value.trim() }, optsForAction(false));
+          });
+        });
+      };
+
+      const renderQuickEditPanel = ({ allSegs, visibleSegs }) => {
+        if (!quickEditBox) return;
+        quickEditBox.style.display = quickEditOpen ? "block" : "none";
+        if (!quickEditOpen) {
+          quickEditBox.innerHTML = "";
+          return;
+        }
+        const seg = visibleSegs.find(x => x.id === curStarredId) || allSegs.find(x => x.id === curStarredId) || visibleSegs[0] || allSegs[0];
+        if (!seg) return;
+        const pref = curPrefs.segments[seg.id] || {};
+        quickEditBox.innerHTML = `
+          <div class="quick-edit-bar" data-msid="${esc(seg.id)}">
+            <div class="mgr-seg-top" style="margin-bottom:2px">
+              <span class="mgr-seg-orig">快速編輯：${esc(seg.original_name)}</span>
+              <span class="kpi-foot starred-sync-status" style="margin:0">${esc(mgrStatusText)}</span>
+              <button type="button" class="btn btn-sm mgr-pin-btn${seg.pinned ? " active" : ""}" data-msid="${esc(seg.id)}" style="margin-left:auto">${seg.pinned ? "★ 已釘選" : "☆ 釘選"}</button>
+              <button type="button" class="btn btn-sm mgr-hide-btn${seg.hidden ? " active" : ""}" data-msid="${esc(seg.id)}">${seg.hidden ? "顯示" : "隱藏"}</button>
+              <button type="button" class="btn btn-sm" id="quick-edit-close-btn">完成</button>
+            </div>
+            <div class="mgr-seg-grid">
+              <input type="text" class="input-ctl mgr-alias-in" data-msid="${esc(seg.id)}" value="${esc(pref.custom_name || "")}" placeholder="自訂顯示名稱（留空用原名）" maxlength="80" aria-label="自訂路段名稱" />
+              <button type="button" class="btn btn-sm mgr-reset-btn" data-msid="${esc(seg.id)}" ${pref.custom_name ? "" : "disabled"} title="一鍵復原 Strava 原始名稱">${ico("rotate-ccw", "ico ico-sm")}復原</button>
+              <select class="input-ctl mgr-grp-sel" data-msid="${esc(seg.id)}" aria-label="所屬群組">
+                <option value="">未分組</option>
+                ${curPrefs.groups.map(g => `<option value="${esc(g.id)}"${seg.group_id === g.id ? " selected" : ""}>${esc(g.name)}</option>`).join("")}
+              </select>
+              <input type="text" class="input-ctl mgr-target-in" data-msid="${esc(seg.id)}" value="${esc(fmtDurSec(pref.target_seconds))}" placeholder="目標 例 32:00" aria-label="目標時間" />
+            </div>
+            <input type="text" class="input-ctl mgr-note-in" data-msid="${esc(seg.id)}" value="${esc(pref.note || "")}" placeholder="訓練備註（選填，例：注意前半功率）" maxlength="160" aria-label="訓練備註" />
+          </div>
+        `;
+        quickEditBox.querySelector("#quick-edit-close-btn")?.addEventListener("click", () => {
+          quickEditOpen = false;
+          renderQuickEditPanel(getSegState());
+          renderStarredDetail(getSegState());
+        });
+        bindSegPrefControls(quickEditBox, { fromQuick: true });
+      };
+
+      const renderManagerPanel = () => {
+        if (!mgrPanel) return;
+        document.body?.classList?.toggle("mgr-open", mgrOpen);
+        pillsBox?.querySelector("#starred-mgr-btn")?.classList.toggle("active", mgrOpen);
+        mgrPanel.style.display = mgrOpen ? "flex" : "none";
+        if (!mgrOpen) return;
+
+        const prevBodyScroll = mgrPanel.querySelector(".mgr-modal-body")?.scrollTop || 0;
+        const allSegs = resolveStarredSegments(rawStarredSegs, curPrefs);
+        if (mgrGroupFilter !== "__all__" && mgrGroupFilter !== "__ungrouped__" && !curPrefs.groups.some(g => g.id === mgrGroupFilter)) {
+          mgrGroupFilter = "__all__";
+        }
+        const q = mgrSearch.trim().toLowerCase();
+        const filteredMgr = allSegs.filter(seg => {
+          if (mgrGroupFilter === "__ungrouped__" && seg.group_id) return false;
+          if (mgrGroupFilter !== "__all__" && mgrGroupFilter !== "__ungrouped__" && seg.group_id !== mgrGroupFilter) return false;
+          if (!q) return true;
+          return seg.display_name.toLowerCase().includes(q)
+            || seg.original_name.toLowerCase().includes(q)
+            || (seg.group && seg.group.name.toLowerCase().includes(q));
+        });
+
+        const groupRowsHtml = curPrefs.groups.length
+          ? curPrefs.groups.map((g, idx) => {
+              const gCount = allSegs.filter(x => x.group_id === g.id).length;
+              return `
+              <div class="mgr-group-item" data-gid="${esc(g.id)}">
+                <button type="button" class="mgr-color-btn active grp-cycle-color" data-gid="${esc(g.id)}" style="background:${esc(g.color)}" title="點擊切換群組顏色"></button>
+                <input type="text" class="input-ctl grp-name-in" data-gid="${esc(g.id)}" value="${esc(g.name)}" maxlength="40" style="flex:1;min-width:120px;min-height:32px;padding:4px 8px" aria-label="群組名稱" />
+                <span class="mgr-seg-meta">${gCount} 條</span>
+                <button type="button" class="btn btn-sm grp-move-btn" data-gid="${esc(g.id)}" data-dir="-1" ${idx === 0 ? "disabled" : ""} title="上移">↑</button>
+                <button type="button" class="btn btn-sm grp-move-btn" data-gid="${esc(g.id)}" data-dir="1" ${idx === curPrefs.groups.length - 1 ? "disabled" : ""} title="下移">↓</button>
+                <button type="button" class="btn btn-sm grp-del-btn" data-gid="${esc(g.id)}">刪除</button>
+              </div>`;
+            }).join("")
+          : `<div class="empty-note" style="padding:14px">尚未建立群組；上方輸入名稱即可新增（例：華城練習、系列賽、大爬坡）。</div>`;
+
+        const groupOptsHtml = curPrefs.groups.map(g => `<option value="${esc(g.id)}">${esc(g.name)}</option>`).join("");
+        const segRowsHtml = filteredMgr.map(seg => {
+          const pref = curPrefs.segments[seg.id] || {};
+          const checked = mgrSelectedIds.has(seg.id) ? "checked" : "";
+          const hasExtra = Boolean(pref.target_seconds || pref.note);
+          const extraOpen = mgrExpandedTargets.has(seg.id);
+          const extraBtnLabel = pref.target_seconds ? `目標 ${fmtDurSec(pref.target_seconds)}` : (pref.note ? "備註" : "目標/備註");
+          return `
+            <div class="mgr-seg-item${seg.hidden ? " is-hidden" : ""}" data-msid="${esc(seg.id)}">
+              <div class="mgr-seg-top">
+                <input type="checkbox" class="mgr-chk" data-msid="${esc(seg.id)}" ${checked} aria-label="選取 ${esc(seg.original_name)}" />
+                <span class="mgr-seg-orig">${esc(seg.original_name)}</span>
+                <span class="mgr-seg-meta">${seg.distance_km}km · ${seg.average_grade}% · ${seg.attempt_count}次</span>
+                <button type="button" class="btn btn-sm mgr-pin-btn${seg.pinned ? " active" : ""}" data-msid="${esc(seg.id)}" style="margin-left:auto">${seg.pinned ? "★" : "☆"}</button>
+                <button type="button" class="btn btn-sm mgr-hide-btn${seg.hidden ? " active" : ""}" data-msid="${esc(seg.id)}">${seg.hidden ? "已隱藏" : "顯示中"}</button>
+              </div>
+              <div class="mgr-seg-grid">
+                <input type="text" class="input-ctl mgr-alias-in" data-msid="${esc(seg.id)}" value="${esc(pref.custom_name || "")}" placeholder="自訂顯示名稱（留空用原名）" maxlength="80" aria-label="自訂路段名稱" />
+                <button type="button" class="btn btn-sm mgr-reset-btn" data-msid="${esc(seg.id)}" ${pref.custom_name ? "" : "disabled"} title="一鍵復原 Strava 原始名稱">${ico("rotate-ccw", "ico ico-sm")}復原</button>
+                <select class="input-ctl mgr-grp-sel" data-msid="${esc(seg.id)}" aria-label="所屬群組">
+                  <option value="">未分組</option>
+                  ${curPrefs.groups.map(g => `<option value="${esc(g.id)}"${seg.group_id === g.id ? " selected" : ""}>${esc(g.name)}</option>`).join("")}
+                </select>
+                <button type="button" class="btn btn-sm mgr-extra-btn${hasExtra || extraOpen ? " active" : ""}" data-msid="${esc(seg.id)}" title="展開設定目標時間與訓練備註">${esc(extraBtnLabel)} ${extraOpen ? "▴" : "▾"}</button>
+              </div>
+              ${extraOpen ? `
+                <div class="mgr-seg-extra">
+                  <input type="text" class="input-ctl mgr-target-in" data-msid="${esc(seg.id)}" value="${esc(fmtDurSec(pref.target_seconds))}" placeholder="目標時間 例 32:00" aria-label="目標時間" />
+                  <input type="text" class="input-ctl mgr-note-in" data-msid="${esc(seg.id)}" value="${esc(pref.note || "")}" placeholder="訓練備註（選填）" maxlength="160" aria-label="訓練備註" />
+                </div>` : ""}
+            </div>`;
+        }).join("");
+
+        const anyCustomName = Object.values(curPrefs.segments || {}).some(x => x && x.custom_name);
+
+        const stickyBarHtml = mgrTab === "segments" ? `
+          <div class="mgr-sticky-bar">
+            <div class="ctl-row" style="margin-top:0">
+              <input type="search" class="input-ctl" id="mgr-seg-search" value="${esc(mgrSearch)}" placeholder="搜尋原名、別名或群組..." style="flex:1;min-width:140px;min-height:34px" />
+              <select class="input-ctl" id="mgr-seg-grp-filter" style="min-height:34px;min-width:110px" aria-label="篩選群組">
+                <option value="__all__"${mgrGroupFilter === "__all__" ? " selected" : ""}>全部 (${allSegs.length})</option>
+                ${curPrefs.groups.map(g => `<option value="${esc(g.id)}"${mgrGroupFilter === g.id ? " selected" : ""}>${esc(g.name)}</option>`).join("")}
+                <option value="__ungrouped__"${mgrGroupFilter === "__ungrouped__" ? " selected" : ""}>未分組</option>
+              </select>
+            </div>
+            <div class="ctl-row" style="margin-top:0">
+              <button type="button" class="btn btn-sm" id="mgr-sel-all-btn">${mgrSelectedIds.size && filteredMgr.length && filteredMgr.every(x => mgrSelectedIds.has(x.id)) ? "取消全選" : "全選"} (${filteredMgr.length})</button>
+              <select class="input-ctl" id="mgr-batch-grp" style="flex:1;min-width:110px;min-height:32px;padding:4px 8px" aria-label="批次指定群組">
+                <option value="">移至：未分組</option>
+                ${groupOptsHtml}
+              </select>
+              <button type="button" class="btn btn-sm btn-indigo" id="mgr-batch-apply-btn" ${mgrSelectedIds.size ? "" : "disabled"}>套用 (${mgrSelectedIds.size})</button>
+            </div>
+          </div>` : "";
+
+        const bodyHtml = mgrTab === "segments"
+          ? `<div class="mgr-seg-list">${segRowsHtml || '<div class="empty-note">查無符合條件的路段</div>'}</div>`
+          : `
+            <div class="mgr-section-title">新增群組</div>
+            <div class="ctl-row" style="margin-top:0;margin-bottom:14px">
+              <input type="text" class="input-ctl" id="mgr-new-grp-name" placeholder="輸入新群組名稱（如：華城練習、系列賽）..." maxlength="40" style="flex:1;min-width:160px" />
+              <div class="mgr-color-dots">
+                ${STARRED_GROUP_COLORS.map(c => `<button type="button" class="mgr-color-btn${mgrNewColor === c ? " active" : ""}" data-new-color="${c}" style="background:${c}" aria-label="群組色標 ${c}"></button>`).join("")}
+              </div>
+              <button type="button" class="btn btn-sm btn-indigo" id="mgr-add-grp-btn">＋ 新增群組</button>
+            </div>
+            <div class="mgr-section-title">現有群組（可改名、換色、調整顯示順序或刪除）</div>
+            <div class="mgr-group-list">${groupRowsHtml}</div>
+          `;
+
+        mgrPanel.innerHTML = `
+          <div class="mgr-modal-dialog">
+            <div class="mgr-modal-head">
+              <div class="mgr-head">
+                <div>
+                  <strong>星號路段管理系統</strong>
+                  <span class="kpi-foot starred-sync-status" id="starred-mgr-status" style="margin:0 0 0 8px">${esc(mgrStatusText)}</span>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap">
+                  <button type="button" class="btn btn-sm" id="mgr-reset-all-btn" ${anyCustomName ? "" : "disabled"}>${resetAllConfirm ? "確定全部恢復原名？" : "全部恢復原名"}</button>
+                  <button type="button" class="btn btn-sm btn-indigo" id="mgr-close-btn">完成 ✕</button>
+                </div>
+              </div>
+              <div class="mgr-tabs">
+                <button type="button" class="mgr-tab-btn${mgrTab === "segments" ? " active" : ""}" data-mgr-tab="segments">編輯路段 (${allSegs.length})</button>
+                <button type="button" class="mgr-tab-btn${mgrTab === "groups" ? " active" : ""}" data-mgr-tab="groups">群組管理 (${curPrefs.groups.length})</button>
+              </div>
+            </div>
+            ${stickyBarHtml}
+            <div class="mgr-modal-body">${bodyHtml}</div>
+          </div>
+        `;
+
+        const modalBody = mgrPanel.querySelector(".mgr-modal-body");
+        if (modalBody && prevBodyScroll > 0) modalBody.scrollTop = prevBodyScroll;
+
+        const closeMgrModal = () => {
+          mgrOpen = false;
+          resetAllConfirm = false;
+          renderManagerPanel();
+        };
+
+        mgrPanel.querySelector("#mgr-close-btn")?.addEventListener("click", closeMgrModal);
+        mgrPanel.querySelectorAll(".mgr-tab-btn[data-mgr-tab]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            mgrTab = btn.dataset.mgrTab;
+            renderManagerPanel();
+          });
+        });
+
+        mgrPanel.querySelector("#mgr-reset-all-btn")?.addEventListener("click", () => {
+          if (!resetAllConfirm) {
+            resetAllConfirm = true;
+            renderManagerPanel();
+            return;
+          }
+          resetAllConfirm = false;
+          const nextSegs = {};
+          Object.entries(curPrefs.segments || {}).forEach(([sid, val]) => {
+            const copy = { ...val };
+            delete copy.custom_name;
+            nextSegs[sid] = copy;
+          });
+          commitPrefs({ ...curPrefs, segments: nextSegs }, { rebuildMgr: true, rebuildQuick: true });
+        });
+
+        mgrPanel.querySelectorAll(".mgr-color-btn[data-new-color]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            mgrNewColor = btn.dataset.newColor;
+            renderManagerPanel();
+          });
+        });
+
+        const addGroup = () => {
+          const inp = mgrPanel.querySelector("#mgr-new-grp-name");
+          const name = (inp?.value || "").trim().slice(0, 40);
+          if (!name) return;
+          const next = {
+            ...curPrefs,
+            groups: [
+              ...curPrefs.groups,
+              { id: `grp_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`, name, color: mgrNewColor, order: curPrefs.groups.length },
+            ],
+          };
+          commitPrefs(next, { rebuildMgr: true, rebuildQuick: true });
+        };
+        mgrPanel.querySelector("#mgr-add-grp-btn")?.addEventListener("click", addGroup);
+        mgrPanel.querySelector("#mgr-new-grp-name")?.addEventListener("keydown", e => {
+          if (e.key === "Enter") { e.preventDefault(); addGroup(); }
+        });
+
+        mgrPanel.querySelectorAll(".grp-cycle-color").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const gid = btn.dataset.gid;
+            const groups = curPrefs.groups.map(g => {
+              if (g.id !== gid) return g;
+              const idx = STARRED_GROUP_COLORS.indexOf(g.color);
+              return { ...g, color: STARRED_GROUP_COLORS[(idx + 1) % STARRED_GROUP_COLORS.length] };
+            });
+            commitPrefs({ ...curPrefs, groups }, { rebuildMgr: true, rebuildQuick: true });
+          });
+        });
+
+        mgrPanel.querySelectorAll(".grp-name-in").forEach(inp => {
+          inp.addEventListener("change", () => {
+            const gid = inp.dataset.gid;
+            const name = inp.value.trim().slice(0, 40);
+            if (!name) { inp.value = (curPrefs.groups.find(g => g.id === gid) || {}).name || ""; return; }
+            const groups = curPrefs.groups.map(g => (g.id === gid ? { ...g, name } : g));
+            commitPrefs({ ...curPrefs, groups }, { rebuildMgr: false, rebuildQuick: true });
+          });
+        });
+
+        mgrPanel.querySelectorAll(".grp-move-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const gid = btn.dataset.gid;
+            const dir = Number(btn.dataset.dir);
+            const list = [...curPrefs.groups];
+            const idx = list.findIndex(g => g.id === gid);
+            const swp = idx + dir;
+            if (idx < 0 || swp < 0 || swp >= list.length) return;
+            [list[idx], list[swp]] = [list[swp], list[idx]];
+            const groups = list.map((g, i) => ({ ...g, order: i }));
+            commitPrefs({ ...curPrefs, groups }, { rebuildMgr: true, rebuildQuick: true });
+          });
+        });
+
+        mgrPanel.querySelectorAll(".grp-del-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const gid = btn.dataset.gid;
+            const groups = curPrefs.groups.filter(g => g.id !== gid).map((g, i) => ({ ...g, order: i }));
+            if (curGroupFilter === gid) {
+              curGroupFilter = "__all__";
+              ssSet("gs_starred_group", curGroupFilter);
+            }
+            if (mgrGroupFilter === gid) mgrGroupFilter = "__all__";
+            commitPrefs({ ...curPrefs, groups }, { rebuildMgr: true, rebuildQuick: true });
+          });
+        });
+
+        mgrPanel.querySelector("#mgr-seg-search")?.addEventListener("input", e => {
+          mgrSearch = e.target.value;
+          const pos = e.target.selectionStart || mgrSearch.length;
+          renderManagerPanel();
+          const nextIn = mgrPanel.querySelector("#mgr-seg-search");
+          if (nextIn) { nextIn.focus(); nextIn.setSelectionRange?.(pos, pos); }
+        });
+
+        mgrPanel.querySelector("#mgr-seg-grp-filter")?.addEventListener("change", e => {
+          mgrGroupFilter = e.target.value;
+          renderManagerPanel();
+        });
+
+        const syncBatchBtn = () => {
+          const b = mgrPanel.querySelector("#mgr-batch-apply-btn");
+          if (b) {
+            b.disabled = mgrSelectedIds.size === 0;
+            b.textContent = `套用 (${mgrSelectedIds.size})`;
+          }
+        };
+
+        mgrPanel.querySelectorAll(".mgr-chk").forEach(chk => {
+          chk.addEventListener("change", () => {
+            if (chk.checked) mgrSelectedIds.add(chk.dataset.msid);
+            else mgrSelectedIds.delete(chk.dataset.msid);
+            syncBatchBtn();
+          });
+        });
+
+        mgrPanel.querySelector("#mgr-sel-all-btn")?.addEventListener("click", () => {
+          const allChecked = filteredMgr.length > 0 && filteredMgr.every(x => mgrSelectedIds.has(x.id));
+          if (allChecked) filteredMgr.forEach(x => mgrSelectedIds.delete(x.id));
+          else filteredMgr.forEach(x => mgrSelectedIds.add(x.id));
+          renderManagerPanel();
+        });
+
+        mgrPanel.querySelector("#mgr-batch-apply-btn")?.addEventListener("click", () => {
+          const gid = mgrPanel.querySelector("#mgr-batch-grp")?.value || "";
+          const nextSegs = { ...curPrefs.segments };
+          mgrSelectedIds.forEach(sid => {
+            nextSegs[sid] = { ...(nextSegs[sid] || {}), group_id: gid };
+          });
+          mgrSelectedIds.clear();
+          commitPrefs({ ...curPrefs, segments: nextSegs }, { rebuildMgr: true, rebuildQuick: true });
+        });
+
+        mgrPanel.querySelectorAll(".mgr-extra-btn").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const sid = btn.dataset.msid;
+            if (mgrExpandedTargets.has(sid)) mgrExpandedTargets.delete(sid);
+            else mgrExpandedTargets.add(sid);
+            renderManagerPanel();
+          });
+        });
+
+        bindSegPrefControls(mgrPanel, { fromQuick: false });
+      };
+
+      const refreshStarredWorkspace = ({ rebuildMgr = true, rebuildQuick = true } = {}) => {
+        const st = getSegState();
+        renderStarredKpis(st);
+        renderGroupPills(st);
+        renderStarredSelect(st);
+        if (rebuildQuick) renderQuickEditPanel(st);
+        renderStarredDetail(st);
+        renderStarredOverview(st);
+        if (rebuildMgr) renderManagerPanel();
       };
 
       if (selEl) {
-        selEl.value = curStarredId;
         selEl.addEventListener("change", () => {
           curStarredId = selEl.value;
           openAttKey = null;
           ssSet("gs_starred_id", curStarredId);
-          renderStarredDetail();
-          renderStarredOverview();
+          const st = getSegState();
+          renderQuickEditPanel(st);
+          renderStarredDetail(st);
+          renderStarredOverview(st);
         });
       }
+      mgrPanel?.addEventListener("click", e => {
+        if (e.target === mgrPanel) {
+          mgrOpen = false;
+          resetAllConfirm = false;
+          renderManagerPanel();
+        }
+      });
+      document.addEventListener("keydown", e => {
+        if (e.key === "Escape" && mgrOpen) {
+          mgrOpen = false;
+          resetAllConfirm = false;
+          renderManagerPanel();
+        }
+      });
       metricBtns.forEach(btn => {
         btn.addEventListener("click", () => {
           curMetric = btn.dataset.metric;
           ssSet("gs_starred_metric", curMetric);
-          renderStarredDetail();
+          renderStarredDetail(getSegState());
         });
       });
-      renderStarredDetail();
-      renderStarredOverview();
+      refreshStarredWorkspace({ rebuildMgr: true, rebuildQuick: true });
     }
 
     el.querySelector("#hist-year")?.addEventListener("change", e => { HIST_YEAR = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });
@@ -2031,8 +2845,7 @@
   function renderSyncPage() {
     const el = document.getElementById("page-sync");
     if (!el) return;
-    const shell = document.getElementById("app-shell");
-    const prevTop = shell ? shell.scrollTop : 0;
+    const prevTop = getDocScrollY();
     const comp = DATA.completeness || {};
     const sc = comp.strava || {};
     const gc = comp.garmin || {};
@@ -2119,7 +2932,7 @@
     el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "同步"));
     el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停"));
     updateHeaderSyncBtn();
-    if (shell && prevTop > 0) shell.scrollTop = prevTop;
+    if (prevTop > 0) setDocScrollY(prevTop, false);
   }
 
   /* ---------------- Shared Init ---------------- */
@@ -2169,23 +2982,22 @@
     if (pageKey === "sync") renderSyncPage();
 
     restoreScrollNow(pageKey, ACTIVE_SUBTAB);
-    const shell = document.getElementById("app-shell");
-    if (shell) {
-      let scrollTimer = null;
-      let userScrolled = false;
-      shell.addEventListener("scroll", () => {
-        userScrolled = true;
-        if (scrollTimer) return;
-        scrollTimer = setTimeout(() => {
-          scrollTimer = null;
-          saveScrollNow(pageKey);
-        }, 80);
-      }, { passive: true });
-      if (typeof requestAnimationFrame === "function") {
-        requestAnimationFrame(() => {
-          if (!userScrolled) restoreScrollNow(pageKey, ACTIVE_SUBTAB);
-        });
-      }
+    let scrollTimer = null;
+    let userScrolled = false;
+    const onScroll = () => {
+      userScrolled = true;
+      if (scrollTimer) return;
+      scrollTimer = setTimeout(() => {
+        scrollTimer = null;
+        saveScrollNow(pageKey);
+      }, 80);
+    };
+    window.addEventListener?.("scroll", onScroll, { passive: true });
+    document.getElementById("app-shell")?.addEventListener("scroll", onScroll, { passive: true });
+    if (typeof requestAnimationFrame === "function") {
+      requestAnimationFrame(() => {
+        if (!userScrolled) restoreScrollNow(pageKey, ACTIVE_SUBTAB);
+      });
     }
     window.addEventListener?.("pagehide", () => saveScrollNow(pageKey));
     window.addEventListener?.("beforeunload", () => saveScrollNow(pageKey));

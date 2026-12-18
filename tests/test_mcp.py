@@ -305,6 +305,8 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                     ("/assets/app.js", "application/javascript"),
                     ("/assets/data.js", "application/javascript"),
                     ("/icons/sun.svg", "image/svg+xml"),
+                    ("/icons/sliders.svg", "image/svg+xml"),
+                    ("/icons/rotate-ccw.svg", "image/svg+xml"),
                 ]:
                     resp = requests.get(f"http://127.0.0.1:{port}{route}", timeout=5)
                     self.assertEqual(resp.status_code, 200, route)
@@ -316,6 +318,51 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                 self.assertTrue(j["server_mode"])
                 self.assertEqual(j["completeness"]["strava"]["details_missing"], 1)
                 self.assertIn("auto_sync", j)
+
+                # Starred segment management API: create group + alias + target, then reset alias & delete group
+                r_prefs_get = requests.get(f"http://127.0.0.1:{port}/api/starred-prefs", timeout=5)
+                self.assertEqual(r_prefs_get.status_code, 200)
+                self.assertEqual(r_prefs_get.json()["prefs"], {"version": 1, "groups": [], "segments": {}})
+
+                r_prefs_post = requests.post(
+                    f"http://127.0.0.1:{port}/api/starred-prefs",
+                    json={
+                        "prefs": {
+                            "groups": [{"id": "g_climb", "name": "核心爬坡", "color": "#fc5200", "order": 0}],
+                            "segments": {
+                                "888": {
+                                    "custom_name": "自訂測試坡",
+                                    "group_id": "g_climb",
+                                    "pinned": True,
+                                    "hidden": False,
+                                    "target_seconds": 1140,
+                                    "note": "控制前半呼吸",
+                                },
+                                "999": {"group_id": "missing_grp"},
+                            },
+                        }
+                    },
+                    timeout=5,
+                )
+                self.assertEqual(r_prefs_post.status_code, 200)
+                p_saved = r_prefs_post.json()["prefs"]
+                self.assertEqual(len(p_saved["groups"]), 1)
+                self.assertEqual(p_saved["segments"]["888"]["custom_name"], "自訂測試坡")
+                self.assertEqual(p_saved["segments"]["888"]["target_seconds"], 1140)
+                self.assertNotIn("999", p_saved["segments"])
+                self.assertEqual(
+                    r_prefs_post.json()["payload"]["strava"]["starred_prefs"]["segments"]["888"]["group_id"],
+                    "g_climb",
+                )
+
+                # Delete group + clear custom_name -> group_id pruned, empty overrides dropped
+                r_prefs_reset = requests.post(
+                    f"http://127.0.0.1:{port}/api/starred-prefs",
+                    json={"prefs": {"groups": [], "segments": {"888": {"custom_name": "", "group_id": "g_climb"}}}},
+                    timeout=5,
+                )
+                self.assertEqual(r_prefs_reset.status_code, 200)
+                self.assertEqual(r_prefs_reset.json()["prefs"], {"version": 1, "groups": [], "segments": {}})
             finally:
                 httpd.shutdown()
                 httpd.server_close()

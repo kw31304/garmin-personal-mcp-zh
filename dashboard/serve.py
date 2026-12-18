@@ -31,6 +31,7 @@ from garmin_personal_mcp.garmin_client import (
 from garmin_personal_mcp.strava_client import StravaClient, tool_strava_sync_all
 from generate_dashboard import build_dashboard_payload, generate_dashboard
 from qr_terminal import render_qr_terminal
+from starred_prefs import load_starred_prefs, save_starred_prefs
 
 _SYNC_LOCK = threading.Lock()
 
@@ -128,6 +129,13 @@ def make_handler(
                 })
                 return
 
+            if path == "/api/starred-prefs":
+                self._send_json(200, {
+                    "ok": True,
+                    "prefs": load_starred_prefs(data_dir),
+                })
+                return
+
             base_dir = html_path.parent.resolve()
             data_js_path = base_dir / "assets" / "data.js"
             if not html_path.is_file() or not data_js_path.is_file():
@@ -217,6 +225,19 @@ def make_handler(
                             "ok": True,
                             "payload": payload,
                             "message": "已重新計算本機資料完整度並更新儀錶板。",
+                        })
+                        return
+
+                    if path == "/api/starred-prefs":
+                        raw_prefs = body.get("prefs") if isinstance(body, dict) and "prefs" in body else body
+                        saved = save_starred_prefs(data_dir, raw_prefs)
+                        generate_dashboard(output_path=html_path, data_dir=data_dir)
+                        payload = build_dashboard_payload(data_dir=data_dir)
+                        self._send_json(200, {
+                            "ok": True,
+                            "prefs": saved,
+                            "payload": payload,
+                            "message": "已儲存星號路段管理設定。",
                         })
                         return
 

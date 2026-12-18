@@ -20,6 +20,7 @@ for _p in (str(_DASH_DIR), str(_SRC_DIR)):
 from completeness import compute_completeness
 from garmin_personal_mcp.config import fmt_duration, get_data_dir, read_json
 from garmin_personal_mcp.strava_client import LABELS, RUN_SPORT_TYPES, TARGETS, slim_strava_activity
+from starred_prefs import load_starred_prefs
 
 
 def _load_garmin_chunks(raw_dir: Path, subdir: str) -> list[Any]:
@@ -328,6 +329,7 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         "daily_30": dict(daily_workouts),
         "calendar_by_date": dict(calendar_by_date),
         "starred_segments": starred_segments,
+        "starred_prefs": load_starred_prefs(strava_dir.parent),
     }
 
 
