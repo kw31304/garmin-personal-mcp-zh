@@ -18,7 +18,7 @@ for _p in (str(_DASH_DIR), str(_SRC_DIR)):
         sys.path.insert(0, _p)
 
 from completeness import compute_completeness
-from garmin_personal_mcp.config import get_data_dir, read_json
+from garmin_personal_mcp.config import fmt_duration, get_data_dir, read_json
 from garmin_personal_mcp.strava_client import LABELS, RUN_SPORT_TYPES, TARGETS, slim_strava_activity
 
 
@@ -183,7 +183,60 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
             b["km"] = round(b["km"] + (a.get("distance") or 0) / 1000, 1)
             b["count"] += 1
 
-    # Full-history daily calendar map for training calendar
+    # Full-history daily calendar map + starred segment efforts (single pass over detail.json)
+    starred_doc = read_json(strava_dir / "starred_segments.json", {}) or {}
+    raw_starred = starred_doc.get("segments") if isinstance(starred_doc, dict) else []
+    starred_map: dict[str, dict[str, Any]] = {}
+    for seg in (raw_starred or []):
+        if not isinstance(seg, dict) or seg.get("id") is None:
+            continue
+        sid = str(seg["id"])
+        dist_m = float(seg.get("distance") or 0)
+        avg_grade = float(seg.get("average_grade") or 0)
+        elev_low = seg.get("elevation_low")
+        elev_high = seg.get("elevation_high")
+        elev_diff = round(float(elev_high) - float(elev_low), 1) if (elev_high is not None and elev_low is not None) else 0.0
+        gain_raw = seg.get("total_elevation_gain")
+        if gain_raw is None:
+            seg_det = read_json(strava_dir / "segments" / f"{sid}.json", {}) or {}
+            gain_raw = seg_det.get("total_elevation_gain")
+        total_gain = round(float(gain_raw), 1) if gain_raw is not None else None
+        is_uphill = avg_grade >= 1.5 and elev_diff > 0
+
+        pr_raw = seg.get("athlete_pr_effort") if isinstance(seg.get("athlete_pr_effort"), dict) else None
+        official_pr = None
+        if pr_raw and pr_raw.get("elapsed_time"):
+            pr_sec = int(pr_raw["elapsed_time"])
+            pr_aid = str(pr_raw.get("activity_id_str") or pr_raw.get("activity_id") or "")
+            official_pr = {
+                "elapsed_seconds": pr_sec,
+                "elapsed_time": fmt_duration(pr_sec),
+                "date": str(pr_raw.get("start_date_local") or pr_raw.get("start_date") or "")[:10],
+                "activity_id": pr_aid or None,
+                "url": f"https://www.strava.com/activities/{pr_aid}" if pr_aid else None,
+                "avg_speed_kmh": round((dist_m / 1000) / (pr_sec / 3600), 1) if dist_m > 0 and pr_sec > 0 else None,
+                "vam": round(elev_diff / (pr_sec / 3600)) if is_uphill and pr_sec > 0 else None,
+                "is_kom": bool(pr_raw.get("is_kom")),
+            }
+
+        starred_map[sid] = {
+            "id": sid,
+            "name": seg.get("name") or f"Segment {sid}",
+            "url": f"https://www.strava.com/segments/{sid}",
+            "activity_type": seg.get("activity_type") or "Ride",
+            "climb_category": int(seg.get("climb_category") or 0),
+            "distance_km": round(dist_m / 1000, 2),
+            "distance_m": round(dist_m, 1),
+            "average_grade": round(avg_grade, 1),
+            "elev_low": round(float(elev_low), 1) if elev_low is not None else None,
+            "elev_high": round(float(elev_high), 1) if elev_high is not None else None,
+            "elev_diff": elev_diff,
+            "total_elevation_gain": total_gain,
+            "is_uphill": is_uphill,
+            "official_pr": official_pr,
+            "attempts": [],
+        }
+
     calendar_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
     detail_dir = strava_dir / "activities"
     for a in acts:
@@ -197,7 +250,54 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
                     det = read_json(det_path, {}) or {}
                     if det.get("calories") is not None:
                         item["calories"] = int(round(float(det["calories"])))
+                    if starred_map:
+                        for eff in (det.get("segment_efforts") or []):
+                            seg = eff.get("segment") or {}
+                            sid = str(seg.get("id") or "")
+                            if sid not in starred_map:
+                                continue
+                            s_info = starred_map[sid]
+                            et = int(eff.get("elapsed_time") or 0)
+                            if et <= 0:
+                                continue
+                            dist_m = s_info["distance_m"]
+                            s_info["attempts"].append({
+                                "date": d_str,
+                                "start_date_local": eff.get("start_date_local") or det.get("start_date_local") or d_str,
+                                "activity_id": str(aid),
+                                "activity_name": a.get("name") or det.get("name") or str(aid),
+                                "url": f"https://www.strava.com/activities/{aid}",
+                                "export_original_url": f"https://www.strava.com/activities/{aid}/export_original",
+                                "elapsed_seconds": et,
+                                "elapsed_time": fmt_duration(et),
+                                "elapsed_min": round(et / 60, 2),
+                                "avg_speed_kmh": round((dist_m / 1000) / (et / 3600), 1) if dist_m > 0 else None,
+                                "vam": round(s_info["elev_diff"] / (et / 3600)) if s_info["is_uphill"] else None,
+                                "avg_hr": round(float(eff["average_heartrate"]), 1) if eff.get("average_heartrate") is not None else None,
+                                "avg_watts": round(float(eff["average_watts"]), 1) if eff.get("average_watts") is not None else None,
+                                "pr_rank": eff.get("pr_rank"),
+                                "kom_rank": eff.get("kom_rank"),
+                            })
             calendar_by_date[d_str].append(item)
+
+    starred_segments: list[dict[str, Any]] = []
+    for s_info in starred_map.values():
+        atts = sorted(s_info["attempts"], key=lambda x: x["start_date_local"])
+        s_info["attempts"] = atts
+        s_info["attempt_count"] = len(atts)
+        s_info["best_local"] = min(atts, key=lambda x: x["elapsed_seconds"]) if atts else None
+        s_info["latest"] = atts[-1] if atts else None
+        vams = [x["vam"] for x in atts if x.get("vam") is not None]
+        s_info["vam_best"] = max(vams) if vams else (s_info["official_pr"]["vam"] if s_info["official_pr"] else None)
+        s_info["vam_latest"] = atts[-1].get("vam") if atts else None
+        starred_segments.append(s_info)
+    starred_segments.sort(
+        key=lambda x: (
+            -x["attempt_count"],
+            -(x["vam_best"] or 0),
+            -x["distance_km"],
+        )
+    )
 
     # Daily workout map for last 30 days
     daily_workouts: dict[str, dict[str, Any]] = defaultdict(lambda: {"hours": 0.0, "km": 0.0, "count": 0, "suffer": 0.0})
@@ -227,6 +327,7 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         "recent_10": [slim_strava_activity(a) for a in acts[:10]],
         "daily_30": dict(daily_workouts),
         "calendar_by_date": dict(calendar_by_date),
+        "starred_segments": starred_segments,
     }
 
 
@@ -612,6 +713,7 @@ PAGE_SUBTABS: dict[str, list[tuple[str, str]]] = {
         ("sp-trends", "趨勢圖表"),
         ("sp-history", "歷史活動清單"),
         ("sp-records", "運動統計與最佳"),
+        ("sp-starred", "星號路段"),
     ],
     "health": [
         ("hl-sleep", "睡眠分析"),

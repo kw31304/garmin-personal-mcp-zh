@@ -234,6 +234,10 @@ def make_handler(
                         sc = StravaClient(data_dir=data_dir)
                         full_backfill = bool(body.get("full_backfill", False))
                         acts, meta = sc.sync_activity_index(force_refresh=True, full_backfill=full_backfill)
+                        try:
+                            sc.sync_starred_segments(force_refresh=True)
+                        except Exception:
+                            pass
                         generate_dashboard(output_path=html_path, data_dir=data_dir)
                         payload = build_dashboard_payload(data_dir=data_dir)
                         self._send_json(200, {

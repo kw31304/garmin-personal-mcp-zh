@@ -449,6 +449,91 @@ class StravaClient:
         write_json(detail_path, detail)
         return detail, False
 
+    def get_segment_detail(
+        self,
+        segment_id: str | int,
+        force_refresh: bool = False,
+        reserve_15m: int = 5,
+        reserve_day: int = 30,
+    ) -> tuple[dict[str, Any], bool]:
+        """Fetch and permanently cache a Strava segment detail (includes total_elevation_gain)."""
+        seg_path = self.data_dir / "segments" / f"{segment_id}.json"
+        if not force_refresh:
+            cached = read_json(seg_path)
+            if isinstance(cached, dict) and cached.get("id"):
+                return cached, True
+        seg = self.get(f"/segments/{segment_id}", reserve_15m=reserve_15m, reserve_day=reserve_day)
+        if isinstance(seg, dict) and seg.get("id"):
+            write_json(seg_path, seg)
+        return seg, False
+
+    def sync_starred_segments(
+        self,
+        force_refresh: bool = False,
+        cache_ttl: int = DEFAULT_CACHE_TTL_SEC,
+        reserve_15m: int = 5,
+        reserve_day: int = 30,
+        fetch_details: bool = True,
+    ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        """Fetch and cache the athlete's starred Strava segments and their elevation gain."""
+        starred_path = self.data_dir / "starred_segments.json"
+        cached = read_json(starred_path, {}) or {}
+        now = time.time()
+        segs = cached.get("segments") if isinstance(cached, dict) else None
+        if not force_refresh and isinstance(segs, list) and (now - float(cached.get("last_synced_at", 0))) < cache_ttl:
+            return segs, {"from_cache": True, "api_calls": 0}
+
+        all_segs: list[dict[str, Any]] = []
+        page = 1
+        calls = 0
+        while page <= 20:
+            batch = self.get(
+                "/segments/starred",
+                params={"per_page": 100, "page": page},
+                reserve_15m=reserve_15m,
+                reserve_day=reserve_day,
+            )
+            calls += 1
+            if not isinstance(batch, list) or not batch:
+                break
+            all_segs.extend(batch)
+            if len(batch) < 100:
+                break
+            page += 1
+            time.sleep(0.2)
+
+        if fetch_details:
+            for seg in all_segs:
+                if not isinstance(seg, dict) or seg.get("id") is None:
+                    continue
+                if seg.get("total_elevation_gain") is not None:
+                    continue
+                try:
+                    det, from_cache = self.get_segment_detail(
+                        seg["id"],
+                        reserve_15m=reserve_15m,
+                        reserve_day=reserve_day,
+                    )
+                    if isinstance(det, dict) and det.get("total_elevation_gain") is not None:
+                        seg["total_elevation_gain"] = det["total_elevation_gain"]
+                    if not from_cache:
+                        calls += 1
+                        time.sleep(0.2)
+                except StravaRateLimitError:
+                    break
+                except Exception:
+                    continue
+
+        write_json(
+            starred_path,
+            {
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+                "last_synced_at": time.time(),
+                "segments": all_segs,
+            },
+        )
+        return all_segs, {"from_cache": False, "api_calls": calls}
+
 
 _strava_client: StravaClient | None = None
 

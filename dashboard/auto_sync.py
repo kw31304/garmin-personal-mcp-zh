@@ -310,6 +310,15 @@ def smart_sync(
                 "message": f"Strava 接近限流（{exc}），已自動啟動排程等待重置後補齊。",
             }
 
+        try:
+            sc.sync_starred_segments(
+                force_refresh=True,
+                reserve_15m=mgr.reserve_15m,
+                reserve_day=mgr.reserve_day,
+            )
+        except Exception:
+            pass
+
         acts = sc._sorted_activities(sc.load_index()["activities"])
         pending_ids = [
             str(a["id"])

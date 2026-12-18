@@ -52,6 +52,10 @@
     return lbl ? (TE_LABELS[lbl] || lbl) : "";
   }
 
+  function fmtClimbCat(cat) {
+    return { 5: "HC", 4: "Cat 1", 3: "Cat 2", 2: "Cat 3", 1: "Cat 4" }[Number(cat)] || "";
+  }
+
   function esc(v) {
     if (v === null || v === undefined) return "";
     return String(v).replace(/[&<>"']/g, c => ({
@@ -1095,6 +1099,19 @@
       return `<option value="${mm}" ${HIST_MONTH === mm ? "selected" : ""}>${mm} 月</option>`;
     }).join("");
 
+    const starredSegs = Array.isArray(s.starred_segments) ? s.starred_segments : [];
+    const totalStarredAttempts = starredSegs.reduce((acc, seg) => acc + (seg.attempt_count || 0), 0);
+    const activeStarredCount = starredSegs.filter(seg => (seg.attempt_count || 0) > 0).length;
+    const uphillWithVam = starredSegs.filter(seg => seg.is_uphill && ((seg.official_pr && seg.official_pr.vam) || seg.vam_best));
+    const topVamSeg = uphillWithVam.length
+      ? uphillWithVam.reduce((best, cur) => {
+          const bv = (best.official_pr && best.official_pr.vam) || best.vam_best || 0;
+          const cv = (cur.official_pr && cur.official_pr.vam) || cur.vam_best || 0;
+          return cv > bv ? cur : best;
+        })
+      : null;
+    const topVamVal = topVamSeg ? ((topVamSeg.official_pr && topVamSeg.official_pr.vam) || topVamSeg.vam_best) : null;
+
     const sportRecRows = s.sport_records.map(r => `
       <tr>
         <td><span class="badge">${esc(r.type)}</span></td>
@@ -1180,6 +1197,46 @@
           </div>
         </div>
       </div>
+
+      <div id="sub-sp-starred" class="subpanel">
+        <div class="section-title">Strava 星號路段表現追蹤<span class="section-sub">以 /segments/starred 清單比對本機 ${s.total_activities || 0} 筆活動路段明細</span></div>
+        ${starredSegs.length ? `
+          <div class="grid-kpi">
+            <div class="card">
+              <div class="kpi-label">已標記星號路段</div>
+              <div class="kpi-val" style="color:var(--strava)">${starredSegs.length}<span class="kpi-unit">條</span></div>
+              <div class="kpi-foot">${activeStarredCount} 條在本機有挑戰紀錄</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">累計挑戰次數</div>
+              <div class="kpi-val">${totalStarredAttempts}<span class="kpi-unit">次</span></div>
+              <div class="kpi-foot">跨全部已快取活動 segment_efforts</div>
+            </div>
+            <div class="card">
+              <div class="kpi-label">最高爬坡 VAM（星號 PR）</div>
+              <div class="kpi-val" style="color:var(--amber)">${topVamVal ? topVamVal : '<span style="color:var(--muted)">—</span>'}<span class="kpi-unit">${topVamVal ? "m/h" : ""}</span></div>
+              <div class="kpi-foot">${topVamSeg ? esc(topVamSeg.name) : "尚無爬坡星號路段"}</div>
+            </div>
+          </div>
+
+          <div class="card" style="margin-top:14px">
+            <div class="ctl-row" style="margin-top:0;margin-bottom:12px;justify-content:space-between">
+              <select class="input-ctl" id="starred-select" style="flex:1;min-width:220px">
+                ${starredSegs.map(seg => `<option value="${esc(seg.id)}">${esc(seg.name)}（${seg.distance_km} km · ${seg.average_grade}% · ${seg.attempt_count} 次）</option>`).join("")}
+              </select>
+              <div class="seg-metric-tabs" id="starred-metric-tabs">
+                <button type="button" class="btn btn-sm seg-metric-btn" data-metric="vam">VAM (m/h)</button>
+                <button type="button" class="btn btn-sm seg-metric-btn" data-metric="speed">均速 (km/h)</button>
+                <button type="button" class="btn btn-sm seg-metric-btn" data-metric="min">耗時 (分)</button>
+              </div>
+            </div>
+            <div id="starred-detail-box"></div>
+          </div>
+
+          <div class="section-title">全部星號路段總覽<span class="section-sub">點擊任一路段即可上方查看歷次趨勢</span></div>
+          <div class="card" id="starred-overview"></div>
+        ` : `<div class="card empty-note">尚未同步 Strava 星號路段資料；請在「資料完整度」分頁點擊「同步」抓取 /segments/starred。</div>`}
+      </div>
     `;
     bindChartTips(el);
     bindSubtabs(el, [
@@ -1187,8 +1244,366 @@
       { id: "sp-trends", label: "趨勢圖表" },
       { id: "sp-history", label: "歷史活動清單" },
       { id: "sp-records", label: "運動統計與最佳" },
+      { id: "sp-starred", label: "星號路段" },
     ]);
     renderHistoryList();
+
+    if (starredSegs.length) {
+      let curStarredId = ssGet("gs_starred_id");
+      if (!curStarredId || !starredSegs.some(x => x.id === curStarredId)) {
+        curStarredId = starredSegs[0].id;
+      }
+      let curMetric = ssGet("gs_starred_metric") || "";
+      const ATT_SORT_COLS = [
+        { key: "date", label: "日期", num: false, def: "desc", get: a => a.start_date_local || a.date || "" },
+        { key: "name", label: "所屬活動", num: false, def: "asc", get: a => a.activity_name || "" },
+        { key: "elapsed", label: "完賽時間", num: true, def: "asc", get: a => a.elapsed_seconds },
+        { key: "vam", label: "VAM", num: true, def: "desc", get: a => a.vam },
+        { key: "speed", label: "均速", num: true, def: "desc", get: a => a.avg_speed_kmh },
+        { key: "hr", label: "均心", num: true, def: "desc", get: a => a.avg_hr },
+        { key: "watts", label: "均功", num: true, def: "desc", get: a => a.avg_watts },
+      ];
+      let curAttSortKey = ssGet("gs_starred_sort_key");
+      if (!ATT_SORT_COLS.some(c => c.key === curAttSortKey)) curAttSortKey = "date";
+      let curAttSortDir = ssGet("gs_starred_sort_dir");
+      if (curAttSortDir !== "asc" && curAttSortDir !== "desc") {
+        curAttSortDir = ATT_SORT_COLS.find(c => c.key === curAttSortKey).def;
+      }
+      const sortAttempts = (list, key, dir) => {
+        const spec = ATT_SORT_COLS.find(c => c.key === key) || ATT_SORT_COLS[0];
+        const sign = dir === "asc" ? 1 : -1;
+        return [...list].sort((a, b) => {
+          const va = spec.get(a);
+          const vb = spec.get(b);
+          const na = va === null || va === undefined || va === "";
+          const nb = vb === null || vb === undefined || vb === "";
+          if (na && nb) return 0;
+          if (na) return 1;
+          if (nb) return -1;
+          const cmp = (typeof va === "number" && typeof vb === "number")
+            ? (va - vb)
+            : String(va).localeCompare(String(vb), "zh-Hant", { numeric: true });
+          if (cmp !== 0) return cmp * sign;
+          return String(b.start_date_local || b.date || "").localeCompare(String(a.start_date_local || a.date || ""));
+        });
+      };
+      const selEl = el.querySelector("#starred-select");
+      const detailBox = el.querySelector("#starred-detail-box");
+      const overviewBox = el.querySelector("#starred-overview");
+      const metricBtns = [...el.querySelectorAll(".seg-metric-btn")];
+      const hasSegTotalGain = seg =>
+        seg.total_elevation_gain !== null && seg.total_elevation_gain !== undefined && Number(seg.total_elevation_gain) > 0;
+      const fmtSegGain = seg =>
+        hasSegTotalGain(seg) ? `${seg.total_elevation_gain} m` : (seg.elev_diff > 0 ? `+${seg.elev_diff} m` : "—");
+      const fmtSegRankBadge = a => {
+        if (a.kom_rank && a.kom_rank <= 10) {
+          return `<span class="badge badge-amber" style="cursor:help" title="Strava 路段總排名 Top ${a.kom_rank}">TOP ${a.kom_rank}</span>`;
+        }
+        if (a.pr_rank) {
+          return `<span class="badge badge-green" style="cursor:help" title="騎乘當下達成的個人 PR ${a.pr_rank} 成就（Strava 歷史快照，之後破紀錄不會回頭改寫舊紀錄）">PR ${a.pr_rank}</span>`;
+        }
+        return "";
+      };
+
+      let openAttKey = null;
+      let openOverviewSid = null;
+      const bindMobileAccordion = (container, getOpenKey, setOpenKey) => {
+        if (!container) return;
+        const syncAcc = () => {
+          const cur = getOpenKey();
+          container.querySelectorAll(".compact-acc-card").forEach(card => {
+            const open = Boolean(cur) && card.dataset.accKey === cur;
+            card.classList.toggle("open", open);
+            const trig = card.querySelector(".compact-acc-line");
+            if (trig) trig.setAttribute("aria-expanded", open ? "true" : "false");
+          });
+        };
+        const toggleCard = card => {
+          const key = card.dataset.accKey;
+          setOpenKey(getOpenKey() === key ? null : key);
+          syncAcc();
+        };
+        container.querySelectorAll(".compact-acc-card").forEach(card => {
+          const trig = card.querySelector(".compact-acc-line");
+          if (!trig) return;
+          trig.addEventListener("click", e => {
+            if (e.target && e.target.closest && e.target.closest("a, button")) return;
+            toggleCard(card);
+          });
+          trig.addEventListener("keydown", e => {
+            if (e.target && e.target.closest && e.target.closest("a, button")) return;
+            if (e.key === "Enter" || e.key === " ") {
+              e.preventDefault();
+              toggleCard(card);
+            }
+          });
+        });
+      };
+
+      const renderStarredOverview = () => {
+        if (!overviewBox) return;
+        const rowsHtml = starredSegs.map(seg => {
+          const cat = fmtClimbCat(seg.climb_category);
+          const pr = seg.official_pr || seg.best_local;
+          const prVam = pr && pr.vam ? `${pr.vam} m/h` : (pr && pr.avg_speed_kmh ? `${pr.avg_speed_kmh} km/h` : "—");
+          const lat = seg.latest;
+          const latVam = lat && lat.vam ? `${lat.vam} m/h` : (lat && lat.avg_speed_kmh ? `${lat.avg_speed_kmh} km/h` : "—");
+          const gainVal = fmtSegGain(seg);
+          return `
+            <tr class="starred-row${seg.id === curStarredId ? " active" : ""}" data-sid="${esc(seg.id)}">
+              <td>
+                <a class="act-link" href="${esc(seg.url)}" target="_blank" rel="noopener noreferrer">${esc(seg.name)}${ico("external-link", "ico-raw")}</a>
+                ${cat ? `<span class="badge badge-strava" style="margin-left:4px">${esc(cat)}</span>` : ""}
+              </td>
+              <td class="num">${seg.distance_km} km</td>
+              <td class="num">${seg.average_grade}%</td>
+              <td class="num" title="${seg.elev_diff > 0 ? `海拔差異 +${seg.elev_diff} m` : ""}">${gainVal}</td>
+              <td class="num">${pr ? `<strong>${esc(pr.elapsed_time)}</strong> <span style="color:var(--muted);font-size:0.75rem">(${prVam})</span>` : "—"}</td>
+              <td class="num">${lat ? `${esc(lat.elapsed_time)} <span style="color:var(--muted);font-size:0.75rem">(${lat.date} · ${latVam})</span>` : "—"}</td>
+              <td class="num">${seg.attempt_count}</td>
+            </tr>`;
+        }).join("");
+
+        const cardsHtml = starredSegs.map(seg => {
+          const cat = fmtClimbCat(seg.climb_category);
+          const pr = seg.official_pr || seg.best_local;
+          const lat = seg.latest;
+          const gainVal = fmtSegGain(seg);
+          const isOpen = openOverviewSid === seg.id;
+          return `
+            <div class="compact-acc-card starred-card${seg.id === curStarredId ? " active" : ""}${isOpen ? " open" : ""}" data-acc-key="${esc(seg.id)}">
+              <div class="compact-acc-line" role="button" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
+                <span class="att-card-name">${esc(seg.name)}</span>
+                ${cat ? `<span class="badge badge-strava">${esc(cat)}</span>` : ""}
+                <span class="att-card-date">${seg.attempt_count}次</span>
+                <strong class="att-card-time">${pr ? esc(pr.elapsed_time) : "—"}</strong>
+                <span class="acc-chev" aria-hidden="true">▾</span>
+              </div>
+              <div class="compact-acc-body">
+                <div class="act-card-metrics">
+                  <div>距離<strong>${seg.distance_km} km</strong></div>
+                  <div>均坡<strong>${seg.average_grade}%</strong></div>
+                  <div>總爬升<strong>${gainVal}</strong></div>
+                  <div>官方 PR<strong>${pr ? esc(pr.elapsed_time) : "—"}</strong></div>
+                  <div>PR VAM<strong>${pr && pr.vam ? `${pr.vam} m/h` : (pr && pr.avg_speed_kmh ? `${pr.avg_speed_kmh} km/h` : "—")}</strong></div>
+                  <div>最近<strong>${lat ? `${esc(lat.elapsed_time)} (${lat.date})` : "—"}</strong></div>
+                </div>
+                <div class="compact-acc-links" style="margin-top:8px">
+                  <span>${actLink({ url: seg.url, name: `Strava：${seg.name}` })}</span>
+                  <button type="button" class="btn btn-sm starred-jump-btn" data-jump-sid="${esc(seg.id)}" style="margin-left:auto">查看歷次趨勢 ↑</button>
+                </div>
+              </div>
+            </div>`;
+        }).join("");
+
+        overviewBox.innerHTML = `
+          <div class="desktop-table table-wrap">
+            <table>
+              <thead><tr><th>路段名稱</th><th class="num">距離</th><th class="num">均坡</th><th class="num">總爬升</th><th class="num">官方 PR（VAM/均速）</th><th class="num">最近表現</th><th class="num">次數</th></tr></thead>
+              <tbody>${rowsHtml}</tbody>
+            </table>
+          </div>
+          <div class="mobile-list">${cardsHtml}</div>
+        `;
+        const selectStarredSeg = sid => {
+          if (!sid) return;
+          curStarredId = sid;
+          openAttKey = null;
+          ssSet("gs_starred_id", curStarredId);
+          if (selEl) selEl.value = curStarredId;
+          renderStarredDetail();
+          renderStarredOverview();
+          const shell = document.getElementById("app-shell");
+          if (shell) shell.scrollTop = 0;
+        };
+        overviewBox.querySelectorAll(".starred-row[data-sid]").forEach(node => {
+          node.addEventListener("click", e => {
+            if (e.target && e.target.closest && e.target.closest("a")) return;
+            selectStarredSeg(node.dataset.sid);
+          });
+        });
+        overviewBox.querySelectorAll(".starred-jump-btn").forEach(btn => {
+          btn.addEventListener("click", () => selectStarredSeg(btn.dataset.jumpSid));
+        });
+        bindMobileAccordion(overviewBox, () => openOverviewSid, v => { openOverviewSid = v; });
+      };
+
+      const renderStarredDetail = () => {
+        if (!detailBox) return;
+        const seg = starredSegs.find(x => x.id === curStarredId) || starredSegs[0];
+        if (!seg) return;
+        if (!seg.is_uphill && curMetric === "vam") curMetric = "speed";
+        const activeMetric = curMetric || (seg.is_uphill ? "vam" : "speed");
+        ssSet("gs_starred_metric", activeMetric);
+
+        metricBtns.forEach(b => {
+          const m = b.dataset.metric;
+          b.style.display = (m === "vam" && !seg.is_uphill) ? "none" : "";
+          b.classList.toggle("active", m === activeMetric);
+        });
+
+        const cat = fmtClimbCat(seg.climb_category);
+        const pr = seg.official_pr || seg.best_local;
+        const atts = seg.attempts || [];
+
+        let chartHtml = `<div class="empty-note">本機已有 ${atts.length} 次挑戰紀錄（累積 2 次以上即可繪製歷次趨勢折線圖）。</div>`;
+        if (atts.length >= 2) {
+          const metricSpec = activeMetric === "vam"
+            ? { key: "vam", label: "VAM", color: "#f59e0b", unit: "m/h" }
+            : activeMetric === "min"
+              ? { key: "elapsed_min", label: "耗時", color: "#38bdf8", unit: "分" }
+              : { key: "avg_speed_kmh", label: "均速", color: "#fc5200", unit: "km/h" };
+          const chartItems = atts.map(a => ({
+            date: a.date,
+            label: a.date.slice(2, 7),
+            vam: a.vam,
+            elapsed_min: a.elapsed_min,
+            avg_speed_kmh: a.avg_speed_kmh,
+            elapsed_time: a.elapsed_time,
+            avg_hr: a.avg_hr,
+            activity_name: a.activity_name,
+          }));
+          chartHtml = renderLineChart("chart-starred", chartItems, [
+            { key: metricSpec.key, label: metricSpec.label, color: metricSpec.color },
+          ], metricSpec.unit, {
+            tipFormatter: d => `${d.date} ${d.activity_name}：${d.elapsed_time}${d.vam ? ` ｜ VAM ${d.vam} m/h` : ""} ｜ ${d.avg_speed_kmh ?? "—"} km/h${d.avg_hr ? ` ｜ ${Math.round(d.avg_hr)} bpm` : ""}`,
+          });
+        }
+
+        detailBox.innerHTML = `
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <a class="act-link" href="${esc(seg.url)}" target="_blank" rel="noopener noreferrer" style="font-weight:700;font-size:0.96rem">${esc(seg.name)}${ico("external-link", "ico-raw")}</a>
+              ${cat ? `<span class="badge badge-strava">${esc(cat)}</span>` : ""}
+              <span class="kpi-foot" style="margin:0">${seg.distance_km} km · 均坡 ${seg.average_grade}%${hasSegTotalGain(seg) ? ` · 總爬升 ${seg.total_elevation_gain} m` : ""} · 海拔差異 ${seg.elev_diff > 0 ? `+${seg.elev_diff}` : seg.elev_diff} m</span>
+            </div>
+            <div class="kpi-foot" style="margin:0">
+              官方 PR：${pr ? `${pr.url ? `<a class="act-link" href="${esc(pr.url)}" target="_blank" rel="noopener noreferrer"><strong>${esc(pr.elapsed_time)}</strong></a>` : `<strong>${esc(pr.elapsed_time)}</strong>`}（${esc(pr.date || "—")}${pr.vam ? ` · VAM ${pr.vam} m/h` : ""}）` : "尚無 PR"}
+            </div>
+          </div>
+          ${chartHtml}
+          ${atts.length ? `
+            <details style="margin-top:12px" open>
+              <summary style="cursor:pointer;font-weight:600;font-size:0.82rem;color:var(--muted)">歷次挑戰明細（共 ${atts.length} 次 · 點擊標題欄可排序）</summary>
+              ${atts.some(a => a.pr_rank) ? `<div class="kpi-foot" style="margin:6px 0 4px">註：PR 徽章為該次騎乘當下獲得的 Strava 成就快照，之後破紀錄不會回頭改寫舊紀錄，因此同路段可能出現多個同級 PR。</div>` : ""}
+              <div id="att-list-wrap" style="margin-top:8px"></div>
+            </details>` : ""}
+        `;
+
+        const renderAttList = () => {
+          const wrap = detailBox.querySelector("#att-list-wrap");
+          if (!wrap) return;
+          const sortedAtts = sortAttempts(atts, curAttSortKey, curAttSortDir);
+          const attTheadHtml = ATT_SORT_COLS.map(col => {
+            const isAct = col.key === curAttSortKey;
+            const ariaSort = isAct ? (curAttSortDir === "asc" ? "ascending" : "descending") : "none";
+            const arrow = isAct ? (curAttSortDir === "asc" ? "▲" : "▼") : "⇅";
+            return `<th${col.num ? ' class="num"' : ""} aria-sort="${ariaSort}"><button type="button" class="th-sort-btn${isAct ? " active" : ""}" data-sort="${col.key}" title="點擊依${col.label}排序"><span>${col.label}</span><span class="sort-ind" aria-hidden="true">${arrow}</span></button></th>`;
+          }).join("");
+
+          const attRows = sortedAtts.map(a => `
+            <tr>
+              <td>${esc(a.date)}</td>
+              <td>${actLink({ url: a.url, name: a.activity_name })}${fitLink(a)} ${fmtSegRankBadge(a)}</td>
+              <td class="num"><strong>${esc(a.elapsed_time)}</strong></td>
+              <td class="num">${a.vam ? `${a.vam} m/h` : "—"}</td>
+              <td class="num">${a.avg_speed_kmh ? `${a.avg_speed_kmh} km/h` : "—"}</td>
+              <td class="num">${a.avg_hr ? `${Math.round(a.avg_hr)} bpm` : "—"}</td>
+              <td class="num">${a.avg_watts ? `${Math.round(a.avg_watts)} W` : "—"}</td>
+            </tr>`).join("");
+
+          const attCards = sortedAtts.map(a => {
+            const accKey = `${a.activity_id}_${a.start_date_local || a.date}_${a.elapsed_seconds}`;
+            const isOpen = openAttKey === accKey;
+            return `
+          <div class="compact-acc-card${isOpen ? " open" : ""}" data-acc-key="${esc(accKey)}">
+            <div class="compact-acc-line" role="button" tabindex="0" aria-expanded="${isOpen ? "true" : "false"}">
+              <span class="att-card-date">${esc(a.date)}</span>
+              <span class="att-card-name">${esc(a.activity_name)}</span>
+              ${fmtSegRankBadge(a)}
+              <strong class="att-card-time">${esc(a.elapsed_time)}</strong>
+              <span class="acc-chev" aria-hidden="true">▾</span>
+            </div>
+            <div class="compact-acc-body">
+              <div class="compact-acc-links" style="margin-bottom:8px">
+                <span>${actLink({ url: a.url, name: a.activity_name })}</span>
+                ${fitLink(a)}
+              </div>
+              <div class="act-card-metrics">
+                <div>VAM<strong>${a.vam ? `${a.vam} m/h` : "—"}</strong></div>
+                <div>均速<strong>${a.avg_speed_kmh ? `${a.avg_speed_kmh} km/h` : "—"}</strong></div>
+                <div>均心<strong>${a.avg_hr ? `${Math.round(a.avg_hr)} bpm` : "—"}</strong></div>
+                <div>均功<strong>${a.avg_watts ? `${Math.round(a.avg_watts)} W` : "—"}</strong></div>
+              </div>
+            </div>
+          </div>`;
+          }).join("");
+
+          wrap.innerHTML = `
+            <div class="desktop-table table-wrap">
+              <table>
+                <thead><tr>${attTheadHtml}</tr></thead>
+                <tbody>${attRows}</tbody>
+              </table>
+            </div>
+            <div class="mobile-list">
+              <div class="att-mobile-sort">
+                <select class="input-ctl" id="att-sort-key" style="flex:1" aria-label="排序欄位">
+                  ${ATT_SORT_COLS.map(c => `<option value="${c.key}"${c.key === curAttSortKey ? " selected" : ""}>排序：${c.label}</option>`).join("")}
+                </select>
+                <button type="button" class="btn btn-sm" id="att-sort-dir">${curAttSortDir === "asc" ? "▲ 升冪" : "▼ 降冪"}</button>
+              </div>
+              ${attCards}
+            </div>
+          `;
+
+          const applyAttSort = (key, toggleIfSame = false) => {
+            const col = ATT_SORT_COLS.find(c => c.key === key);
+            if (!col) return;
+            if (curAttSortKey === key) {
+              if (!toggleIfSame) return;
+              curAttSortDir = curAttSortDir === "asc" ? "desc" : "asc";
+            } else {
+              curAttSortKey = key;
+              curAttSortDir = col.def;
+            }
+            ssSet("gs_starred_sort_key", curAttSortKey);
+            ssSet("gs_starred_sort_dir", curAttSortDir);
+            renderAttList();
+          };
+
+          wrap.querySelectorAll(".th-sort-btn").forEach(btn => {
+            btn.addEventListener("click", () => applyAttSort(btn.dataset.sort, true));
+          });
+          wrap.querySelector("#att-sort-key")?.addEventListener("change", e => applyAttSort(e.target.value, false));
+          wrap.querySelector("#att-sort-dir")?.addEventListener("click", () => applyAttSort(curAttSortKey, true));
+          bindMobileAccordion(wrap, () => openAttKey, v => { openAttKey = v; });
+        };
+
+        renderAttList();
+        bindChartTips(detailBox);
+      };
+
+      if (selEl) {
+        selEl.value = curStarredId;
+        selEl.addEventListener("change", () => {
+          curStarredId = selEl.value;
+          openAttKey = null;
+          ssSet("gs_starred_id", curStarredId);
+          renderStarredDetail();
+          renderStarredOverview();
+        });
+      }
+      metricBtns.forEach(btn => {
+        btn.addEventListener("click", () => {
+          curMetric = btn.dataset.metric;
+          ssSet("gs_starred_metric", curMetric);
+          renderStarredDetail();
+        });
+      });
+      renderStarredDetail();
+      renderStarredOverview();
+    }
 
     el.querySelector("#hist-year")?.addEventListener("change", e => { HIST_YEAR = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });
     el.querySelector("#hist-month")?.addEventListener("change", e => { HIST_MONTH = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });

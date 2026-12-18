@@ -222,7 +222,43 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                     "last_synced_at": 1700000000.0,
                 },
             )
-            config.write_json(root / "strava" / "activities" / "1" / "detail.json", {"id": 1})
+            config.write_json(
+                root / "strava" / "activities" / "1" / "detail.json",
+                {
+                    "id": 1,
+                    "segment_efforts": [
+                        {
+                            "elapsed_time": 1200,
+                            "start_date_local": "2026-12-13T08:10:00Z",
+                            "average_heartrate": 162,
+                            "segment": {"id": 888, "name": "Test Climb"},
+                        }
+                    ],
+                },
+            )
+            config.write_json(
+                root / "strava" / "starred_segments.json",
+                {
+                    "segments": [
+                        {
+                            "id": 888,
+                            "name": "Test Climb",
+                            "activity_type": "Ride",
+                            "climb_category": 3,
+                            "distance": 4000.0,
+                            "average_grade": 6.0,
+                            "elevation_low": 100.0,
+                            "elevation_high": 340.0,
+                            "total_elevation_gain": 265.0,
+                            "athlete_pr_effort": {
+                                "elapsed_time": 1200,
+                                "activity_id": 1,
+                                "start_date_local": "2026-12-13T08:10:00Z",
+                            },
+                        }
+                    ]
+                },
+            )
 
             comp = completeness.compute_completeness(root, date(2026, 12, 14))
             self.assertEqual(comp["garmin"]["total_error_chunks"], 1)
@@ -241,6 +277,13 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
             self.assertEqual(cal_day["epoc"], 145.5)
             self.assertEqual(cal_day["aero_te"], 3.8)
             self.assertEqual(g_agg["epoc_summary"]["load_7d"], 145.5)
+
+            s_agg = generate_dashboard.aggregate_strava(root, date(2026, 12, 14))
+            self.assertEqual(len(s_agg["starred_segments"]), 1)
+            seg_agg = s_agg["starred_segments"][0]
+            self.assertEqual(seg_agg["attempt_count"], 1)
+            self.assertEqual(seg_agg["total_elevation_gain"], 265.0)
+            self.assertEqual(seg_agg["vam_best"], 720)  # 240m / (1200s/3600) = 720 m/h
 
             html_path = root / "index.html"
             httpd = ThreadingHTTPServer(("127.0.0.1", 0), serve.make_handler(root, html_path))
@@ -299,7 +342,43 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                     "last_synced_at": time.time(),
                 },
             )
-            config.write_json(root / "strava" / "activities" / "1" / "detail.json", {"id": 1})
+            config.write_json(
+                root / "strava" / "activities" / "1" / "detail.json",
+                {
+                    "id": 1,
+                    "segment_efforts": [
+                        {
+                            "elapsed_time": 1200,
+                            "start_date_local": "2026-12-13T08:10:00Z",
+                            "average_heartrate": 162,
+                            "segment": {"id": 888, "name": "Test Climb"},
+                        }
+                    ],
+                },
+            )
+            config.write_json(
+                root / "strava" / "starred_segments.json",
+                {
+                    "segments": [
+                        {
+                            "id": 888,
+                            "name": "Test Climb",
+                            "activity_type": "Ride",
+                            "climb_category": 3,
+                            "distance": 4000.0,
+                            "average_grade": 6.0,
+                            "elevation_low": 100.0,
+                            "elevation_high": 340.0,
+                            "total_elevation_gain": 265.0,
+                            "athlete_pr_effort": {
+                                "elapsed_time": 1200,
+                                "activity_id": 1,
+                                "start_date_local": "2026-12-13T08:10:00Z",
+                            },
+                        }
+                    ]
+                },
+            )
 
             rebuilt = []
 
@@ -354,7 +433,43 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                 {"activities": acts, "full_history_synced": True, "last_synced_at": time.time()},
             )
             # 3 missing details, batch_cap=2 -> exceeds safe_now (2) -> auto-starts scheduler
-            config.write_json(root / "strava" / "activities" / "1" / "detail.json", {"id": 1})
+            config.write_json(
+                root / "strava" / "activities" / "1" / "detail.json",
+                {
+                    "id": 1,
+                    "segment_efforts": [
+                        {
+                            "elapsed_time": 1200,
+                            "start_date_local": "2026-12-13T08:10:00Z",
+                            "average_heartrate": 162,
+                            "segment": {"id": 888, "name": "Test Climb"},
+                        }
+                    ],
+                },
+            )
+            config.write_json(
+                root / "strava" / "starred_segments.json",
+                {
+                    "segments": [
+                        {
+                            "id": 888,
+                            "name": "Test Climb",
+                            "activity_type": "Ride",
+                            "climb_category": 3,
+                            "distance": 4000.0,
+                            "average_grade": 6.0,
+                            "elevation_low": 100.0,
+                            "elevation_high": 340.0,
+                            "total_elevation_gain": 265.0,
+                            "athlete_pr_effort": {
+                                "elapsed_time": 1200,
+                                "activity_id": 1,
+                                "start_date_local": "2026-12-13T08:10:00Z",
+                            },
+                        }
+                    ]
+                },
+            )
 
             def fake_get_detail(self_sc, aid, force_refresh=False):
                 config.write_json(self_sc.data_dir / "activities" / str(aid) / "detail.json", {"id": int(aid)})

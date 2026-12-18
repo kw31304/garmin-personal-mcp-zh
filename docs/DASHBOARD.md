@@ -18,7 +18,8 @@
 - **Strava 運動紀錄**：
   - `strava/activities_index.json`：全部活動摘要索引（含活動 ID、名稱、種類、距離、移動時間、爬升、平均心率、功率、`url` 與 `export_original_url` 原始 `.fit` 下載連結）
   - `strava/athlete_profile.json`：選手檔案與官方 `stats` 統計
-  - `strava/activities/<id>/detail.json`：單筆詳細紀錄
+  - `strava/activities/<id>/detail.json`：單筆詳細紀錄（含 `segment_efforts` 路段明細）
+  - `strava/starred_segments.json`：已標記星號的 Strava 路段清單與官方 PR
   - `strava/rate_limit.json`：Strava API 官方 Response Header 額度快照
 - **Garmin 健康與負荷數據**（共 20 類）：
   - 區間健康資料：`sleep_summaries/`、`hrv_summaries/`、`body_battery/`、`daily_summaries/`（含靜態／動態／總卡路里）、`steps/`、`stress/`、`weight/`、`vo2_max/`、`hydration/`、`wellness_activity_summaries/`、`effective_weight_goals/`
@@ -39,11 +40,12 @@
 - 桌面版於日曆格內顯示運動標籤與睡眠／HRV／EPOC／總卡路里數據，手機窄螢幕自動收斂為精簡指示點。
 - **點選任意日期**：就地更新日曆下方當日詳情面板（不重整日曆結構），展開 Strava 運動紀錄（含活動卡路里、連結與 `.fit ↓` 下載）＋ Garmin 當日健康數據（睡眠、HRV、Body Battery、靜止心率、壓力、步數、飲水、**靜態／動態／總卡路里**、**Garmin EPOC 負荷與有氧／無氧效益**、體重、VO2 Max）。
 
-### 2. 運動統計 (`sport.html`, `#page-sport` — 含第二層 4 個子分頁)
+### 2. 運動統計 (`sport.html`, `#page-sport` — 含第二層 5 個子分頁)
 - **總覽里程碑**：近 `7 / 30 / 90` 天的活動次數、總時數、總距離與總爬升；以及生涯騎乘總計、單次最長距離、單次最大爬升、100 公里級（95–108 km）最快整場，**均附 Strava 活動頁直達連結與 `.fit ↓` 原始檔下載連結**（`https://www.strava.com/activities/<id>/export_original`）。
 - **趨勢圖表**：近 90 天運動種類（`Ride`、`VirtualRide`、`Run` 等）時間占比堆疊條、近 `12 週` 與近 `12 個月` 總運動時數長條圖，以及 **Garmin 每週總 EPOC 運動負荷（近 12 週）** 長條圖（所有 SVG 圖表與占比條皆支援**滑鼠點擊／滑過／拖曳**及**觸控點擊／左右拖曳刮擦**，即時顯示垂直準線、高亮節點與詳細數值）。
 - **歷史活動清單**：預設顯示當前月份，提供年度／月份下拉與關鍵字搜尋框；每頁固定顯示 10 筆，超過 10 筆時以縮略頁碼分頁（例：`1 2 …… 10 11`）呈現，並**支援手機／滑鼠左右滑動拖曳切換分頁**（附預覽提示與滑動過場動畫），每筆皆附可點擊活動名稱與 `.fit ↓` 原始檔下載連結；手機寬度（`<= 640px`）自動轉為活動卡片。
 - **運動統計與最佳**：列舉所有運動歷史累計與單次最長紀錄，以及 `1500 / 3000 / 5000 / 10000 公尺`、半馬、全馬跑步整場最佳成績（無紀錄顯示「尚無資料」）。
+- **星號路段**：自動從 `strava/starred_segments.json` 比對全部已快取 `detail.json` 的 `segment_efforts`，統計各星號路段挑戰次數、官方 PR、最高爬坡 **VAM（m/h）**，提供切換 **VAM／均速／耗時** 互動折線圖與歷次挑戰明細。
 
 ### 3. 健康趨勢 (`health.html`, `#page-health` — 含第二層 3 個子分頁)
 - **睡眠分析**：近 30 天平均睡眠時數與分數、本月 vs 上月平均對比、近 30 天逐晚時數柱狀圖、睡眠分數折線圖，以及深睡／REM／淺睡平均組成比例。
