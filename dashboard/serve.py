@@ -30,6 +30,7 @@ from garmin_personal_mcp.garmin_client import (
 )
 from garmin_personal_mcp.strava_client import StravaClient, tool_strava_sync_all
 from generate_dashboard import build_dashboard_payload, generate_dashboard
+from qr_terminal import render_qr_terminal
 
 _SYNC_LOCK = threading.Lock()
 
@@ -347,10 +348,24 @@ def main() -> None:
     server = ThreadingHTTPServer((host, args.port), make_handler(data_dir, html_path, auto_mgr=auto_mgr))
     local_url = f"http://127.0.0.1:{args.port}/"
     print(f"儀錶板伺服器已啟動：{local_url}")
+    qr_url = None
     if host == "0.0.0.0":
         ip = _lan_ip()
         if ip:
-            print(f"手機同 Wi-Fi 可開啟：http://{ip}:{args.port}/")
+            qr_url = f"http://{ip}:{args.port}/"
+            print(f"手機同 Wi-Fi 可開啟：{qr_url}")
+    elif host not in ("127.0.0.1", "localhost"):
+        qr_url = f"http://{host}:{args.port}/"
+        print(f"區網可開啟：{qr_url}")
+
+    if qr_url:
+        try:
+            print("\n掃描 QR Code 快速開啟手機版儀錶板：")
+            print(render_qr_terminal(qr_url))
+        except UnicodeEncodeError:
+            print(render_qr_terminal(qr_url, ascii_only=True))
+        except Exception:
+            pass
     print("按 Ctrl+C 停止伺服器。")
 
     if not args.no_open:

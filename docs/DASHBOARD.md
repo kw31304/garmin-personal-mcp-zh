@@ -71,6 +71,7 @@ dashboard/
 │   └── data.js           # 預聚合個人數據（已列於 .gitignore）
 ├── icons/                # 專屬 SVG 圖示與 favicon.svg
 ├── generate_dashboard.py # 多頁 HTML 與 data.js 產生器
+├── qr_terminal.py        # 零依賴純 Python 終端機 QR Code 產生器
 └── serve.py              # 本機互動 HTTP 伺服器與同步 API
 ```
 
@@ -81,8 +82,8 @@ python dashboard/generate_dashboard.py
 # 啟動本機互動伺服器（預設 127.0.0.1:8765）
 python dashboard/serve.py
 
-# 開放區網手機連線並於啟動時自動排程補齊缺漏資料
+# 開放區網手機連線（自動於終端機印出 QR Code）並自動排程補齊缺漏資料
 python dashboard/serve.py --lan --auto-sync
 ```
 
-Windows 環境可直接雙擊 `dashboard/啟動儀錶板.bat`，腳本會自動偵測已安裝相依套件的 Python 環境並以 `--lan --auto-sync` 模式啟動。
+Windows 環境可直接雙擊 `dashboard/啟動儀錶板.bat`，腳本會自動偵測已安裝相依套件的 Python 環境並以 `--lan --auto-sync` 模式啟動，於終端機印出區網網址與可直接掃描的 QR Code。

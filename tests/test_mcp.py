@@ -391,6 +391,36 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                 self.assertEqual(res2["mode"], "done")
                 self.assertEqual(res2["fetched"], 0)
 
+    def test_qr_terminal_encode_and_render(self):
+        import sys
+
+        dash_dir = Path(__file__).resolve().parents[1] / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import qr_terminal
+
+        url = "http://192.168.0.178:8765/"
+        mat = qr_terminal.encode_qr_matrix(url)
+        n = len(mat)
+        self.assertEqual(n, 25)  # Version 2 (25x25) for 26-byte URL
+        # Verify top-left finder outer ring (7x7) and dark module
+        for i in range(7):
+            self.assertEqual(mat[0][i], 1)
+            self.assertEqual(mat[6][i], 1)
+            self.assertEqual(mat[i][0], 1)
+            self.assertEqual(mat[i][6], 1)
+        self.assertEqual(mat[n - 8][8], 1)
+
+        rendered = qr_terminal.render_qr_terminal(url)
+        lines = rendered.splitlines()
+        self.assertEqual(len(lines), 15)  # (25 + 4) / 2 rounded up
+        self.assertTrue(all(len(line) == 29 for line in lines))
+        self.assertIn("█", rendered)
+
+        rendered_ascii = qr_terminal.render_qr_terminal(url, ascii_only=True)
+        self.assertEqual(len(rendered_ascii.splitlines()), 29)
+        self.assertIn("##", rendered_ascii)
+
 
 if __name__ == "__main__":
     unittest.main()
