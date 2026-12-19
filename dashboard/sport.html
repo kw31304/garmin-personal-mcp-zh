@@ -9,6 +9,7 @@
 try{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(_){}
 </script>
 <link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">
 </head>
 <body data-page="sport">
 <div class="app-shell" id="app-shell" tabindex="-1">
@@ -46,6 +47,7 @@ try{var _p=document.body.dataset.page,_s=sessionStorage.getItem("gs_subtab_"+_p)
 </script>
 
 <script src="assets/data.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 <script src="assets/app.js"></script>
 </body>
 </html>

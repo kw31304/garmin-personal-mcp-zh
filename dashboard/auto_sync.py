@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
@@ -10,6 +11,15 @@ from typing import Any, Callable
 from completeness import compute_completeness
 from garmin_personal_mcp.garmin_client import sync_garmin_daily_details
 from garmin_personal_mcp.strava_client import StravaClient, StravaRateLimitError
+
+
+def _adaptive_pause(avail_15m: int) -> float:
+    """Choose inter-request sleep duration based on remaining 15-minute quota."""
+    if avail_15m > 40:
+        return 0.05
+    if avail_15m > 15:
+        return 0.15
+    return 0.35
 
 
 class AutoBackfillManager:
@@ -220,7 +230,7 @@ class AutoBackfillManager:
                                         "running",
                                         f"補抓 Strava detail.json（+{self._fetched_session} 筆）",
                                     )
-                                time.sleep(0.25)
+                                time.sleep(_adaptive_pause(max(0, avail_15m - batch_fetched)))
                             except StravaRateLimitError as exc:
                                 rate_hit = True
                                 self._log(f"觸及安全額度緩衝，暫停等待重置：{exc}")
@@ -289,30 +299,39 @@ def smart_sync(
         }
 
     with sync_lock:
-        garmin_res = on_repair_garmin()
         sc = StravaClient(data_dir=data_dir)
         comp_before = compute_completeness(data_dir)
         full_synced = comp_before["strava"]["full_history_synced"]
 
-        try:
-            _, idx_meta = sc.sync_activity_index(
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            garmin_fut = pool.submit(on_repair_garmin)
+            strava_fut = pool.submit(
+                sc.sync_activity_index,
                 force_refresh=True,
                 full_backfill=not full_synced,
                 reserve_15m=mgr.reserve_15m,
                 reserve_day=mgr.reserve_day,
             )
-        except StravaRateLimitError as exc:
-            on_rebuild()
-            mgr.start(skip_garmin=True)
-            return {
-                "mode": "scheduled",
-                "auto_sync": mgr.status(),
-                "message": f"Strava 接近限流（{exc}），已自動啟動排程等待重置後補齊。",
-            }
+            garmin_res = garmin_fut.result()
+            try:
+                _, idx_meta = strava_fut.result()
+            except StravaRateLimitError as exc:
+                on_rebuild()
+                mgr.start(skip_garmin=True)
+                return {
+                    "mode": "scheduled",
+                    "rebuilt": True,
+                    "auto_sync": mgr.status(),
+                    "message": f"Strava 接近限流（{exc}），已自動啟動排程等待重置後補齊。",
+                }
 
+        new_acts = int((idx_meta or {}).get("new_activities") or 0)
+        changed_acts = int((idx_meta or {}).get("changed_activities") or 0)
+        seg_meta: dict[str, Any] = {}
         try:
-            sc.sync_starred_segments(
-                force_refresh=True,
+            _, seg_meta = sc.sync_starred_segments(
+                force_refresh=new_acts > 0,
+                cache_ttl=900,
                 reserve_15m=mgr.reserve_15m,
                 reserve_day=mgr.reserve_day,
             )
@@ -331,10 +350,22 @@ def smart_sync(
         safe_now = min(avail_15m, avail_day, mgr.batch_cap)
 
         if len(pending_ids) == 0:
-            on_rebuild()
+            garmin_recent = (garmin_res or {}).get("recent_sync") or {}
+            any_changed = any([
+                int((garmin_res or {}).get("repaired_chunks") or 0),
+                int(garmin_recent.get("health_chunks_fetched") or 0),
+                int(garmin_recent.get("daily_details_fetched") or 0),
+                int(garmin_recent.get("activities_fetched_new") or 0),
+                new_acts,
+                changed_acts,
+                int((seg_meta or {}).get("api_calls") or 0),
+            ])
+            if any_changed:
+                on_rebuild()
             return {
                 "mode": "done",
                 "fetched": 0,
+                "rebuilt": any_changed,
                 "garmin": garmin_res,
                 "idx_meta": idx_meta,
                 "auto_sync": mgr.status(),
@@ -348,7 +379,7 @@ def smart_sync(
                 try:
                     sc.get_activity_detail(aid)
                     fetched += 1
-                    time.sleep(0.25)
+                    time.sleep(_adaptive_pause(max(0, avail_15m - fetched)))
                 except StravaRateLimitError:
                     hit_limit = True
                     break
@@ -364,6 +395,7 @@ def smart_sync(
             return {
                 "mode": "done",
                 "fetched": fetched,
+                "rebuilt": True,
                 "garmin": garmin_res,
                 "auto_sync": mgr.status(),
                 "message": f"一鍵同步完成！已更新 Garmin 健康並補齊 {fetched} 筆 Strava 詳情（100% 完整）。",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import statistics
 import sys
@@ -18,9 +19,44 @@ for _p in (str(_DASH_DIR), str(_SRC_DIR)):
         sys.path.insert(0, _p)
 
 from completeness import compute_completeness
-from garmin_personal_mcp.config import fmt_duration, get_data_dir, read_json
+from garmin_personal_mcp.config import fmt_duration, get_data_dir, load_dotenv, read_json
 from garmin_personal_mcp.strava_client import LABELS, RUN_SPORT_TYPES, TARGETS, slim_strava_activity
 from starred_prefs import load_starred_prefs
+
+
+def _downsample_segment_profile(streams: Any, max_points: int = 120) -> list[list[float]]:
+    """Convert Strava segment streams into compact [dist_km, alt_m, lat, lng] samples."""
+    if not isinstance(streams, dict):
+        return []
+    dists = (streams.get("distance") or {}).get("data")
+    alts = (streams.get("altitude") or {}).get("data")
+    latlngs = (streams.get("latlng") or {}).get("data")
+    if not isinstance(dists, list) or not isinstance(alts, list):
+        return []
+    n = min(len(dists), len(alts))
+    if n < 2:
+        return []
+    has_ll = isinstance(latlngs, list) and len(latlngs) >= n
+    if n <= max_points:
+        indices = list(range(n))
+    else:
+        step = (n - 1) / (max_points - 1)
+        indices = [round(k * step) for k in range(max_points - 1)] + [n - 1]
+    out: list[list[float]] = []
+    for i in indices:
+        try:
+            dk = round(float(dists[i]) / 1000.0, 3)
+            am = round(float(alts[i]), 1)
+        except (TypeError, ValueError):
+            continue
+        if has_ll and isinstance(latlngs[i], list) and len(latlngs[i]) == 2:
+            try:
+                out.append([dk, am, round(float(latlngs[i][0]), 5), round(float(latlngs[i][1]), 5)])
+                continue
+            except (TypeError, ValueError):
+                pass
+        out.append([dk, am])
+    return out
 
 
 def _load_garmin_chunks(raw_dir: Path, subdir: str) -> list[Any]:
@@ -198,10 +234,23 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         elev_high = seg.get("elevation_high")
         elev_diff = round(float(elev_high) - float(elev_low), 1) if (elev_high is not None and elev_low is not None) else 0.0
         gain_raw = seg.get("total_elevation_gain")
+        seg_det = read_json(strava_dir / "segments" / f"{sid}.json", {}) or {}
         if gain_raw is None:
-            seg_det = read_json(strava_dir / "segments" / f"{sid}.json", {}) or {}
             gain_raw = seg_det.get("total_elevation_gain")
         total_gain = round(float(gain_raw), 1) if gain_raw is not None else None
+        max_grade_raw = seg_det.get("maximum_grade") if seg_det.get("maximum_grade") is not None else seg.get("maximum_grade")
+        max_grade = round(float(max_grade_raw), 1) if max_grade_raw is not None else None
+        seg_map = seg_det.get("map") if isinstance(seg_det.get("map"), dict) else (seg.get("map") if isinstance(seg.get("map"), dict) else {})
+        polyline = seg_map.get("polyline") or None
+        start_ll = seg_det.get("start_latlng") or seg.get("start_latlng")
+        end_ll = seg_det.get("end_latlng") or seg.get("end_latlng")
+        start_latlng = [round(float(start_ll[0]), 6), round(float(start_ll[1]), 6)] if isinstance(start_ll, list) and len(start_ll) == 2 else None
+        end_latlng = [round(float(end_ll[0]), 6), round(float(end_ll[1]), 6)] if isinstance(end_ll, list) and len(end_ll) == 2 else None
+        xoms = seg_det.get("xoms") if isinstance(seg_det.get("xoms"), dict) else {}
+        kom = xoms.get("kom") or xoms.get("overall") or None
+        qom = xoms.get("qom") or None
+        seg_streams = read_json(strava_dir / "segments" / f"{sid}_streams.json", {}) or {}
+        elev_profile = _downsample_segment_profile(seg_streams)
         is_uphill = avg_grade >= 1.5 and elev_diff > 0
 
         pr_raw = seg.get("athlete_pr_effort") if isinstance(seg.get("athlete_pr_effort"), dict) else None
@@ -233,6 +282,13 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
             "elev_high": round(float(elev_high), 1) if elev_high is not None else None,
             "elev_diff": elev_diff,
             "total_elevation_gain": total_gain,
+            "max_grade": max_grade,
+            "kom": kom,
+            "qom": qom,
+            "start_latlng": start_latlng,
+            "end_latlng": end_latlng,
+            "polyline": polyline,
+            "elev_profile": elev_profile,
             "is_uphill": is_uphill,
             "official_pr": official_pr,
             "attempts": [],
@@ -734,7 +790,7 @@ PAGE_TEMPLATE = """<!DOCTYPE html>
 <script>
 try{{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}}catch(_){{}}
 </script>
-<link rel="stylesheet" href="assets/styles.css">
+<link rel="stylesheet" href="assets/styles.css">{extra_head}
 </head>
 <body data-page="{page_key}">
 <div class="app-shell" id="app-shell" tabindex="-1">
@@ -771,7 +827,7 @@ try{{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.
 try{{var _p=document.body.dataset.page,_s=sessionStorage.getItem("gs_subtab_"+_p);if(_s){{var _b=document.querySelectorAll("#bottom-subtabs .subtab-btn");if(Array.prototype.some.call(_b,function(x){{return x.dataset.sub===_s;}}))_b.forEach(function(x){{x.classList.toggle("active",x.dataset.sub===_s);}});}}}}catch(_){{}}
 </script>
 
-<script src="assets/data.js"></script>
+<script src="assets/data.js"></script>{extra_scripts}
 <script src="assets/app.js"></script>
 </body>
 </html>
@@ -780,10 +836,12 @@ try{{var _p=document.body.dataset.page,_s=sessionStorage.getItem("gs_subtab_"+_p
 
 def build_dashboard_payload(data_dir: Path | None = None) -> dict[str, Any]:
     """Assemble the complete pre-aggregated dashboard JSON payload."""
+    load_dotenv()
     root_data = data_dir or get_data_dir()
     today = date.today()
     return {
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "google_maps_api_key": os.environ.get("GOOGLE_MAPS_API_KEY", "").strip(),
         "strava": aggregate_strava(root_data, today),
         "garmin": aggregate_garmin(root_data, today),
         "completeness": compute_completeness(root_data, today),
@@ -803,8 +861,11 @@ def _sync_static_assets(out_dir: Path) -> None:
                     shutil.copy2(f, dst_sub / f.name)
 
 
-def generate_dashboard(output_path: Path | None = None, data_dir: Path | None = None) -> Path:
-    """Write assets/data.js and all multi-page HTML files into the dashboard directory."""
+def generate_dashboard_bundle(
+    output_path: Path | None = None,
+    data_dir: Path | None = None,
+) -> tuple[Path, dict[str, Any]]:
+    """Write assets/data.js and all multi-page HTML files, returning ``(index_path, payload)``."""
     target = output_path or (_DASH_DIR / "index.html")
     out_dir = target.parent
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -824,6 +885,11 @@ def generate_dashboard(output_path: Path | None = None, data_dir: Path | None = 
             f'<button class="subtab-btn{" active" if i == 0 else ""}" data-sub="{sid}">{slabel}</button>'
             for i, (sid, slabel) in enumerate(subtabs)
         )
+        extra_head = ""
+        extra_scripts = ""
+        if page_key == "sport":
+            extra_head = '\n<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">'
+            extra_scripts = '\n<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>'
         page_path = out_dir / filename
         page_path.write_text(
             PAGE_TEMPLATE.format(
@@ -831,6 +897,8 @@ def generate_dashboard(output_path: Path | None = None, data_dir: Path | None = 
                 page_key=page_key,
                 root_id=root_id,
                 subtabs_html=subtabs_html,
+                extra_head=extra_head,
+                extra_scripts=extra_scripts,
                 active_calendar=" active" if page_key == "calendar" else "",
                 active_sport=" active" if page_key == "sport" else "",
                 active_health=" active" if page_key == "health" else "",
@@ -838,6 +906,12 @@ def generate_dashboard(output_path: Path | None = None, data_dir: Path | None = 
             ),
             encoding="utf-8",
         )
+    return target, payload
+
+
+def generate_dashboard(output_path: Path | None = None, data_dir: Path | None = None) -> Path:
+    """Write assets/data.js and all multi-page HTML files into the dashboard directory."""
+    target, _ = generate_dashboard_bundle(output_path=output_path, data_dir=data_dir)
     return target
 
 

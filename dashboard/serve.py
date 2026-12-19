@@ -29,7 +29,11 @@ from garmin_personal_mcp.garmin_client import (
     tool_garmin_sync_health,
 )
 from garmin_personal_mcp.strava_client import StravaClient, tool_strava_sync_all
-from generate_dashboard import build_dashboard_payload, generate_dashboard
+from generate_dashboard import (
+    build_dashboard_payload,
+    generate_dashboard,
+    generate_dashboard_bundle,
+)
 from qr_terminal import render_qr_terminal
 from starred_prefs import load_starred_prefs, save_starred_prefs
 
@@ -44,26 +48,28 @@ def _repair_garmin_errors(data_dir: Path) -> dict[str, Any]:
     repaired = 0
     still_error = 0
     raw_dir = data_dir / "garmin" / "raw"
-    client = get_garmin_client()
+    error_chunks = audit.get("error_chunks", [])
+    if error_chunks:
+        client = get_garmin_client()
 
-    for item in audit.get("error_chunks", []):
-        ep = item["endpoint"]
-        cs, ce = item.get("start"), item.get("end")
-        target = raw_dir / ep / item["file"]
-        try:
-            if ep in HEALTH_RANGE_ENDPOINTS and cs and ce:
-                method = HEALTH_RANGE_ENDPOINTS[ep][0]
-                payload = retry(getattr(client, method), cs, ce)
-            elif ep == "fitness_age" and cs:
-                payload = retry(client.get_fitness_age, cs)
-            else:
-                continue
-            write_json(target, payload)
-            repaired += 1
-        except Exception as exc:
-            write_json(target, {"error": str(exc)[:300]})
-            still_error += 1
-        time.sleep(0.8)
+        for item in error_chunks:
+            ep = item["endpoint"]
+            cs, ce = item.get("start"), item.get("end")
+            target = raw_dir / ep / item["file"]
+            try:
+                if ep in HEALTH_RANGE_ENDPOINTS and cs and ce:
+                    method = HEALTH_RANGE_ENDPOINTS[ep][0]
+                    payload = retry(getattr(client, method), cs, ce)
+                elif ep == "fitness_age" and cs:
+                    payload = retry(client.get_fitness_age, cs)
+                else:
+                    continue
+                write_json(target, payload)
+                repaired += 1
+            except Exception as exc:
+                write_json(target, {"error": str(exc)[:300]})
+                still_error += 1
+            time.sleep(0.4)
 
     recent_res = tool_garmin_sync_health({
         "days": 14,
@@ -83,9 +89,16 @@ def make_handler(
     auto_mgr: AutoBackfillManager | None = None,
 ):
     """Build an HTTP request handler bound to `data_dir` and `html_path`."""
+    payload_cache: dict[str, Any] = {"data": None}
+
+    def _rebuild_bundle() -> dict[str, Any]:
+        _, payload = generate_dashboard_bundle(output_path=html_path, data_dir=data_dir)
+        payload_cache["data"] = payload
+        return payload
+
     mgr = auto_mgr or AutoBackfillManager(
         data_dir=data_dir,
-        on_rebuild=lambda: generate_dashboard(output_path=html_path, data_dir=data_dir),
+        on_rebuild=_rebuild_bundle,
         on_repair_garmin=lambda: _repair_garmin_errors(data_dir),
         sync_lock=_SYNC_LOCK,
     )
@@ -202,14 +215,16 @@ def make_handler(
                         mgr=mgr,
                         sync_lock=_SYNC_LOCK,
                         on_repair_garmin=lambda: _repair_garmin_errors(data_dir),
-                        on_rebuild=lambda: generate_dashboard(output_path=html_path, data_dir=data_dir),
+                        on_rebuild=_rebuild_bundle,
                     )
-                    payload = build_dashboard_payload(data_dir=data_dir)
+                    if payload_cache["data"] is None:
+                        payload_cache["data"] = build_dashboard_payload(data_dir=data_dir)
                     self._send_json(200, {
                         "ok": True,
                         "mode": res["mode"],
+                        "rebuilt": res.get("rebuilt", True),
                         "auto_sync": res.get("auto_sync", mgr.status()),
-                        "payload": payload,
+                        "payload": payload_cache["data"],
                         "message": res["message"],
                     })
                 except Exception as exc:
@@ -219,8 +234,7 @@ def make_handler(
             with _SYNC_LOCK:
                 try:
                     if path == "/api/rebuild":
-                        generate_dashboard(output_path=html_path, data_dir=data_dir)
-                        payload = build_dashboard_payload(data_dir=data_dir)
+                        payload = _rebuild_bundle()
                         self._send_json(200, {
                             "ok": True,
                             "payload": payload,
@@ -231,8 +245,7 @@ def make_handler(
                     if path == "/api/starred-prefs":
                         raw_prefs = body.get("prefs") if isinstance(body, dict) and "prefs" in body else body
                         saved = save_starred_prefs(data_dir, raw_prefs)
-                        generate_dashboard(output_path=html_path, data_dir=data_dir)
-                        payload = build_dashboard_payload(data_dir=data_dir)
+                        payload = _rebuild_bundle()
                         self._send_json(200, {
                             "ok": True,
                             "prefs": saved,
@@ -259,8 +272,7 @@ def make_handler(
                             sc.sync_starred_segments(force_refresh=True)
                         except Exception:
                             pass
-                        generate_dashboard(output_path=html_path, data_dir=data_dir)
-                        payload = build_dashboard_payload(data_dir=data_dir)
+                        payload = _rebuild_bundle()
                         self._send_json(200, {
                             "ok": True,
                             "sync_meta": meta,
@@ -274,8 +286,7 @@ def make_handler(
                             aid = str(body["activity_id"])
                             sc = StravaClient(data_dir=data_dir)
                             _, from_cache = sc.get_activity_detail(aid)
-                            generate_dashboard(output_path=html_path, data_dir=data_dir)
-                            payload = build_dashboard_payload(data_dir=data_dir)
+                            payload = _rebuild_bundle()
                             msg = f"活動 {aid} 詳情已{'從快取讀取' if from_cache else '補抓完成'}。"
                         else:
                             budget = max(1, min(int(body.get("detail_budget", 80)), 80))
@@ -285,8 +296,7 @@ def make_handler(
                                 "fetch_details": True,
                                 "detail_budget": budget,
                             })
-                            generate_dashboard(output_path=html_path, data_dir=data_dir)
-                            payload = build_dashboard_payload(data_dir=data_dir)
+                            payload = _rebuild_bundle()
                             warn = f"（提醒：{res['detail_warning']}）" if res.get("detail_warning") else ""
                             msg = (
                                 f"Strava 詳情補抓完成：本次新抓 {res['details_fetched']} 筆，"
@@ -321,8 +331,7 @@ def make_handler(
                                 f"Garmin 近 {days} 天健康補齊完成：新抓 {res['health_chunks_fetched']} 個區塊，"
                                 f"略過快取 {res['health_chunks_skipped_cached']} 個區塊。"
                             )
-                        generate_dashboard(output_path=html_path, data_dir=data_dir)
-                        payload = build_dashboard_payload(data_dir=data_dir)
+                        payload = _rebuild_bundle()
                         self._send_json(200, {"ok": True, "payload": payload, "message": msg})
                         return
 

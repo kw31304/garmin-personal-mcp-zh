@@ -44,6 +44,28 @@ DAILY_DETAIL_ENDPOINTS: dict[str, str] = {
 }
 
 
+_DEFAULT_RECENT_TTL_SEC = 600.0
+_DEFAULT_DETAIL_RECENT_TTL_SEC = 900.0
+_DEFAULT_SNAPSHOT_TTL_SEC = 43200.0
+
+
+def _is_fresh_json(path: Path, ttl_sec: float) -> bool:
+    """Return True when `path` exists, is non-error JSON, and was modified within `ttl_sec`."""
+    if not path.is_file() or ttl_sec <= 0:
+        return False
+    try:
+        st = path.stat()
+        if st.st_size <= 2:
+            return False
+        age = time.time() - st.st_mtime
+        if age < 0 or age > ttl_sec:
+            return False
+    except OSError:
+        return False
+    existing = read_json(path)
+    return existing is not None and not (isinstance(existing, dict) and "error" in existing)
+
+
 def get_garmin_client() -> GarminPersonalApiClient:
     """Return a cached GarminPersonalApiClient authenticated via GARMIN_PERSONAL_API_KEY."""
     global _client
@@ -319,6 +341,7 @@ def sync_garmin_daily_details(
     raw_dir: Path,
     pause: float = 0.8,
     budget: int | None = None,
+    recent_ttl: float = _DEFAULT_DETAIL_RECENT_TTL_SEC,
 ) -> dict[str, int]:
     """Fetch per-day high-resolution Garmin details for active dates only (resumable)."""
     c = get_garmin_client()
@@ -332,11 +355,12 @@ def sync_garmin_daily_details(
     for ep, method in DAILY_DETAIL_ENDPOINTS.items():
         for d_iso in active_map.get(ep, []):
             target = raw_dir / ep / f"{d_iso}.json"
-            if target.exists() and target.stat().st_size > 2 and d_iso < refresh_cutoff:
-                existing = read_json(target)
-                if not (isinstance(existing, dict) and "error" in existing):
-                    skipped += 1
-                    continue
+            if d_iso < refresh_cutoff and _is_fresh_json(target, float("inf")):
+                skipped += 1
+                continue
+            if d_iso >= refresh_cutoff and _is_fresh_json(target, recent_ttl):
+                skipped += 1
+                continue
             if budget is not None and fetched >= budget:
                 remaining += 1
                 continue
@@ -383,14 +407,25 @@ def sync_garmin_activities(
     raw_dir: Path,
     pause: float = 0.6,
     full_backfill: bool = False,
+    recent_ttl: float = _DEFAULT_RECENT_TTL_SEC,
+    force: bool = False,
 ) -> dict[str, Any]:
     """Incrementally sync Garmin activity summaries (with EPOC training load) without .fit downloads."""
-    c = get_garmin_client()
     idx_path = raw_dir / "activities" / "activities_index.json"
     idx = read_json(idx_path, {}) or {}
     acts_map: dict[str, dict[str, Any]] = idx.get("activities") or {}
     already_full = bool(idx.get("full_history_synced"))
     do_full = full_backfill or not already_full
+    if not force and not do_full and _is_fresh_json(idx_path, recent_ttl):
+        return {
+            "pages": 0,
+            "fetched_new": 0,
+            "total_cached": len(acts_map),
+            "full_history_synced": already_full,
+            "from_cache": True,
+        }
+
+    c = get_garmin_client()
 
     limit = 100
     start = 0
@@ -445,6 +480,10 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
     root = get_data_dir(args.get("output_dir"))
     raw_dir = root / "garmin" / "raw"
     pause = float(args.get("pause", 0.8))
+    force = bool(args.get("force", False))
+    recent_ttl = 0.0 if force else float(args.get("recent_ttl", _DEFAULT_RECENT_TTL_SEC))
+    detail_ttl = 0.0 if force else float(args.get("detail_recent_ttl", _DEFAULT_DETAIL_RECENT_TTL_SEC))
+    snapshot_ttl = 0.0 if force else float(args.get("snapshot_ttl", _DEFAULT_SNAPSHOT_TTL_SEC))
     c = get_garmin_client()
 
     if args.get("start"):
@@ -462,11 +501,12 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
     for name, (method, days) in HEALTH_RANGE_ENDPOINTS.items():
         for cs, ce in chunks(start, today, days):
             target = raw_dir / name / f"{cs.isoformat()}_{ce.isoformat()}.json"
-            if target.exists() and target.stat().st_size > 2 and ce < refresh_cutoff:
-                existing = read_json(target)
-                if not (isinstance(existing, dict) and "error" in existing):
-                    skipped += 1
-                    continue
+            if ce < refresh_cutoff and _is_fresh_json(target, float("inf")):
+                skipped += 1
+                continue
+            if ce >= refresh_cutoff and _is_fresh_json(target, recent_ttl):
+                skipped += 1
+                continue
             try:
                 payload = retry(getattr(c, method), cs.isoformat(), ce.isoformat())
             except Exception as exc:
@@ -475,9 +515,12 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
             fetched += 1
             time.sleep(pause)
 
-    # Profile / HR zones / activity types snapshots
+    # Profile / HR zones / activity types snapshots (cached up to snapshot_ttl)
     for snap_name, method in SNAPSHOT_ENDPOINTS.items():
         snap_target = raw_dir / snap_name / "latest.json"
+        if _is_fresh_json(snap_target, snapshot_ttl):
+            skipped += 1
+            continue
         try:
             write_json(snap_target, retry(getattr(c, method)))
             fetched += 1
@@ -487,21 +530,24 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
 
     # Latest fitness age snapshot (single-date endpoint)
     fa_target = raw_dir / "fitness_age" / f"{today.isoformat()}.json"
-    try:
-        write_json(fa_target, retry(c.get_fitness_age, today.isoformat()))
-        fetched += 1
-    except Exception as exc:
-        write_json(fa_target, {"error": str(exc)[:300]})
+    if _is_fresh_json(fa_target, recent_ttl):
+        skipped += 1
+    else:
+        try:
+            write_json(fa_target, retry(c.get_fitness_age, today.isoformat()))
+            fetched += 1
+        except Exception as exc:
+            write_json(fa_target, {"error": str(exc)[:300]})
 
     detail_res = {"fetched": 0, "skipped": 0, "remaining": 0}
     if args.get("include_daily_details", True):
         budget_arg = args.get("daily_detail_budget")
         budget = int(budget_arg) if budget_arg is not None else None
-        detail_res = sync_garmin_daily_details(raw_dir, pause=pause, budget=budget)
+        detail_res = sync_garmin_daily_details(raw_dir, pause=pause, budget=budget, recent_ttl=detail_ttl)
 
     act_res = {"pages": 0, "fetched_new": 0, "total_cached": 0, "full_history_synced": False}
     if args.get("include_activities", True):
-        act_res = sync_garmin_activities(raw_dir, pause=pause)
+        act_res = sync_garmin_activities(raw_dir, pause=pause, recent_ttl=recent_ttl, force=force)
 
     return {
         "source": "garmin_health",

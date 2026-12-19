@@ -352,6 +352,8 @@ class StravaClient:
 
         api_calls = 0
         pages_fetched = 0
+        new_activities = 0
+        changed_activities = 0
         stopped_for_rate_limit = False
         completed_all_pages = False
 
@@ -370,6 +372,17 @@ class StravaClient:
                     break
                 for item in batch:
                     aid = str(item["id"])
+                    prev = acts_map.get(aid)
+                    if prev is None:
+                        new_activities += 1
+                        changed_activities += 1
+                    elif (
+                        prev.get("name") != item.get("name")
+                        or prev.get("distance") != item.get("distance")
+                        or prev.get("moving_time") != item.get("moving_time")
+                        or prev.get("total_elevation_gain") != item.get("total_elevation_gain")
+                    ):
+                        changed_activities += 1
                     acts_map[aid] = item
                     epoch = _parse_iso_epoch(item.get("start_date"))
                     if epoch > int(index.get("latest_activity_epoch", 0)):
@@ -377,7 +390,7 @@ class StravaClient:
                 if len(batch) < 200:
                     completed_all_pages = True
                     break
-                time.sleep(0.2)
+                time.sleep(0.1)
         except StravaRateLimitError as exc:
             if not acts_map:
                 raise
@@ -396,6 +409,8 @@ class StravaClient:
             "from_cache": False,
             "api_calls": api_calls,
             "pages_fetched": pages_fetched,
+            "new_activities": new_activities,
+            "changed_activities": changed_activities,
             "incremental": do_incremental,
             "full_history_synced": index.get("full_history_synced", False),
             "stopped_for_rate_limit": stopped_for_rate_limit,
@@ -467,6 +482,30 @@ class StravaClient:
             write_json(seg_path, seg)
         return seg, False
 
+    def get_segment_streams(
+        self,
+        segment_id: str | int,
+        force_refresh: bool = False,
+        reserve_15m: int = 5,
+        reserve_day: int = 30,
+    ) -> tuple[dict[str, Any], bool]:
+        """Fetch and permanently cache segment distance, altitude, and latlng streams."""
+        stream_path = self.data_dir / "segments" / f"{segment_id}_streams.json"
+        if not force_refresh:
+            cached = read_json(stream_path)
+            if isinstance(cached, dict) and ("altitude" in cached or "distance" in cached):
+                return cached, True
+        streams = self.get(
+            f"/segments/{segment_id}/streams",
+            params={"keys": "latlng,distance,altitude", "key_by_type": "true"},
+            reserve_15m=reserve_15m,
+            reserve_day=reserve_day,
+        )
+        if isinstance(streams, dict) and streams:
+            write_json(stream_path, streams)
+            return streams, False
+        return {}, False
+
     def sync_starred_segments(
         self,
         force_refresh: bool = False,
@@ -506,17 +545,29 @@ class StravaClient:
             for seg in all_segs:
                 if not isinstance(seg, dict) or seg.get("id") is None:
                     continue
-                if seg.get("total_elevation_gain") is not None:
-                    continue
+                if seg.get("total_elevation_gain") is None:
+                    try:
+                        det, from_cache = self.get_segment_detail(
+                            seg["id"],
+                            reserve_15m=reserve_15m,
+                            reserve_day=reserve_day,
+                        )
+                        if isinstance(det, dict) and det.get("total_elevation_gain") is not None:
+                            seg["total_elevation_gain"] = det["total_elevation_gain"]
+                        if not from_cache:
+                            calls += 1
+                            time.sleep(0.2)
+                    except StravaRateLimitError:
+                        break
+                    except Exception:
+                        pass
                 try:
-                    det, from_cache = self.get_segment_detail(
+                    _, st_from_cache = self.get_segment_streams(
                         seg["id"],
                         reserve_15m=reserve_15m,
                         reserve_day=reserve_day,
                     )
-                    if isinstance(det, dict) and det.get("total_elevation_gain") is not None:
-                        seg["total_elevation_gain"] = det["total_elevation_gain"]
-                    if not from_cache:
+                    if not st_from_cache:
                         calls += 1
                         time.sleep(0.2)
                 except StravaRateLimitError:

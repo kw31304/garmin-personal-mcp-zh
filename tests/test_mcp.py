@@ -259,6 +259,27 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                     ]
                 },
             )
+            config.write_json(
+                root / "strava" / "segments" / "888.json",
+                {
+                    "id": 888,
+                    "name": "Test Climb",
+                    "maximum_grade": 14.2,
+                    "total_elevation_gain": 265.0,
+                    "start_latlng": [25.0, 121.5],
+                    "end_latlng": [25.03, 121.52],
+                    "map": {"id": "s888", "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"},
+                    "xoms": {"kom": "15:20", "qom": "18:45"},
+                },
+            )
+            config.write_json(
+                root / "strava" / "segments" / "888_streams.json",
+                {
+                    "distance": {"data": [0.0, 2000.0, 4000.0]},
+                    "altitude": {"data": [100.0, 210.0, 340.0]},
+                    "latlng": {"data": [[25.0, 121.5], [25.015, 121.51], [25.03, 121.52]]},
+                },
+            )
 
             comp = completeness.compute_completeness(root, date(2026, 12, 14))
             self.assertEqual(comp["garmin"]["total_error_chunks"], 1)
@@ -283,6 +304,11 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
             seg_agg = s_agg["starred_segments"][0]
             self.assertEqual(seg_agg["attempt_count"], 1)
             self.assertEqual(seg_agg["total_elevation_gain"], 265.0)
+            self.assertEqual(seg_agg["max_grade"], 14.2)
+            self.assertEqual(seg_agg["kom"], "15:20")
+            self.assertEqual(seg_agg["polyline"], "_p~iF~ps|U_ulLnnqC_mqNvxq`@")
+            self.assertEqual(seg_agg["start_latlng"], [25.0, 121.5])
+            self.assertEqual(seg_agg["elev_profile"], [[0.0, 100.0, 25.0, 121.5], [2.0, 210.0, 25.015, 121.51], [4.0, 340.0, 25.03, 121.52]])
             self.assertEqual(seg_agg["vam_best"], 720)  # 240m / (1200s/3600) = 720 m/h
 
             html_path = root / "index.html"
@@ -426,6 +452,27 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                     ]
                 },
             )
+            config.write_json(
+                root / "strava" / "segments" / "888.json",
+                {
+                    "id": 888,
+                    "name": "Test Climb",
+                    "maximum_grade": 14.2,
+                    "total_elevation_gain": 265.0,
+                    "start_latlng": [25.0, 121.5],
+                    "end_latlng": [25.03, 121.52],
+                    "map": {"id": "s888", "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"},
+                    "xoms": {"kom": "15:20", "qom": "18:45"},
+                },
+            )
+            config.write_json(
+                root / "strava" / "segments" / "888_streams.json",
+                {
+                    "distance": {"data": [0.0, 2000.0, 4000.0]},
+                    "altitude": {"data": [100.0, 210.0, 340.0]},
+                    "latlng": {"data": [[25.0, 121.5], [25.015, 121.51], [25.03, 121.52]]},
+                },
+            )
 
             rebuilt = []
 
@@ -517,6 +564,27 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                     ]
                 },
             )
+            config.write_json(
+                root / "strava" / "segments" / "888.json",
+                {
+                    "id": 888,
+                    "name": "Test Climb",
+                    "maximum_grade": 14.2,
+                    "total_elevation_gain": 265.0,
+                    "start_latlng": [25.0, 121.5],
+                    "end_latlng": [25.03, 121.52],
+                    "map": {"id": "s888", "polyline": "_p~iF~ps|U_ulLnnqC_mqNvxq`@"},
+                    "xoms": {"kom": "15:20", "qom": "18:45"},
+                },
+            )
+            config.write_json(
+                root / "strava" / "segments" / "888_streams.json",
+                {
+                    "distance": {"data": [0.0, 2000.0, 4000.0]},
+                    "altitude": {"data": [100.0, 210.0, 340.0]},
+                    "latlng": {"data": [[25.0, 121.5], [25.015, 121.51], [25.03, 121.52]]},
+                },
+            )
 
             def fake_get_detail(self_sc, aid, force_refresh=False):
                 config.write_json(self_sc.data_dir / "activities" / str(aid) / "detail.json", {"id": int(aid)})
@@ -526,6 +594,7 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
             mgr = auto_sync.AutoBackfillManager(data_dir=root, sync_lock=lock, batch_cap=2)
             with (
                 patch.object(strava_client.StravaClient, "sync_activity_index", return_value=(list(acts.values()), {"api_calls": 0})),
+                patch.object(strava_client.StravaClient, "sync_starred_segments", return_value=([], {"api_calls": 0})),
                 patch.object(strava_client.StravaClient, "get_activity_detail", fake_get_detail),
             ):
                 res = auto_sync.smart_sync(
@@ -582,6 +651,155 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
         rendered_ascii = qr_terminal.render_qr_terminal(url, ascii_only=True)
         self.assertEqual(len(rendered_ascii.splitlines()), 29)
         self.assertIn("##", rendered_ascii)
+
+
+class SyncEfficiencyTests(unittest.TestCase):
+    def test_garmin_freshness_ttl_skips_recent_cache(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            raw_dir = tmp_path / "garmin" / "raw"
+            today_iso = date.today().isoformat()
+            config.write_json(
+                raw_dir / "daily_summaries" / "recent.json",
+                {
+                    "data": [
+                        {
+                            "calendarDate": today_iso,
+                            "heartRate": {"restingValue": 52},
+                        }
+                    ]
+                },
+            )
+            hr_file = raw_dir / "daily_heart_rate" / f"{today_iso}.json"
+            config.write_json(hr_file, {"heartRateValues": [[1, 60]]})
+            self.assertTrue(garmin_client._is_fresh_json(hr_file, 600.0))
+            self.assertFalse(garmin_client._is_fresh_json(hr_file, 0.0))
+
+            err_file = raw_dir / "daily_heart_rate" / "1999-01-01.json"
+            config.write_json(err_file, {"error": "timeout"})
+            self.assertFalse(garmin_client._is_fresh_json(err_file, 600.0))
+
+            mock_client = MagicMock()
+            mock_client.get_daily_heart_rate.return_value = {"heartRateValues": [[1, 62]]}
+            with patch.object(garmin_client, "get_garmin_client", return_value=mock_client):
+                res_cached = garmin_client.sync_garmin_daily_details(
+                    raw_dir,
+                    pause=0.0,
+                    recent_ttl=900.0,
+                )
+                self.assertEqual(res_cached["fetched"], 0)
+                self.assertEqual(res_cached["skipped"], 1)
+                mock_client.get_daily_heart_rate.assert_not_called()
+
+                res_force = garmin_client.sync_garmin_daily_details(
+                    raw_dir,
+                    pause=0.0,
+                    recent_ttl=0.0,
+                )
+                self.assertEqual(res_force["fetched"], 1)
+                mock_client.get_daily_heart_rate.assert_called_once()
+
+    def test_smart_sync_skips_rebuild_when_nothing_changed(self):
+        import sys
+        import threading
+
+        dash_dir = Path(__file__).resolve().parents[1] / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import auto_sync
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            config.write_json(
+                data_dir / "strava" / "activities_index.json",
+                {
+                    "full_history_synced": True,
+                    "activities": {
+                        "999": {
+                            "id": 999,
+                            "name": "Morning Ride",
+                            "distance": 10000.0,
+                            "moving_time": 1800,
+                            "total_elevation_gain": 120.0,
+                            "start_date_local": "2026-12-18T07:00:00Z",
+                        }
+                    },
+                },
+            )
+            config.write_json(data_dir / "strava" / "activities" / "999" / "detail.json", {"id": 999})
+            config.write_json(data_dir / "strava" / "starred_segments.json", {"last_synced_at": 9999999999.0, "segments": []})
+
+            rebuilds = []
+            mgr = auto_sync.AutoBackfillManager(
+                data_dir=data_dir,
+                on_rebuild=lambda: rebuilds.append(1),
+                on_repair_garmin=lambda: {"repaired_chunks": 0, "recent_sync": {"health_chunks_fetched": 0}},
+                sync_lock=threading.Lock(),
+            )
+
+            with patch.object(
+                strava_client.StravaClient,
+                "sync_activity_index",
+                return_value=([{"id": 999}], {"api_calls": 1, "new_activities": 0, "changed_activities": 0}),
+            ), patch.object(
+                strava_client.StravaClient,
+                "sync_starred_segments",
+                return_value=([], {"from_cache": True, "api_calls": 0}),
+            ) as mock_seg:
+                res = auto_sync.smart_sync(
+                    data_dir=data_dir,
+                    mgr=mgr,
+                    sync_lock=threading.Lock(),
+                    on_repair_garmin=lambda: {"repaired_chunks": 0, "recent_sync": {"health_chunks_fetched": 0}},
+                    on_rebuild=lambda: rebuilds.append(1),
+                )
+                self.assertEqual(res["mode"], "done")
+                self.assertFalse(res["rebuilt"])
+                self.assertEqual(len(rebuilds), 0)
+                mock_seg.assert_called_once()
+                self.assertFalse(mock_seg.call_args.kwargs["force_refresh"])
+
+            with patch.object(
+                strava_client.StravaClient,
+                "sync_activity_index",
+                return_value=([{"id": 999}], {"api_calls": 1, "new_activities": 1, "changed_activities": 0}),
+            ), patch.object(
+                strava_client.StravaClient,
+                "sync_starred_segments",
+                return_value=([], {"from_cache": False, "api_calls": 1}),
+            ) as mock_seg2:
+                res2 = auto_sync.smart_sync(
+                    data_dir=data_dir,
+                    mgr=mgr,
+                    sync_lock=threading.Lock(),
+                    on_repair_garmin=lambda: {"repaired_chunks": 0, "recent_sync": {"health_chunks_fetched": 0}},
+                    on_rebuild=lambda: rebuilds.append(1),
+                )
+                self.assertTrue(res2["rebuilt"])
+                self.assertEqual(len(rebuilds), 1)
+                self.assertTrue(mock_seg2.call_args.kwargs["force_refresh"])
+
+    def test_generate_dashboard_bundle_returns_payload(self):
+        import sys
+
+        dash_dir = Path(__file__).resolve().parents[1] / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import generate_dashboard
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            data_dir = tmp_path / "data"
+            data_dir.mkdir(parents=True, exist_ok=True)
+            out_html = tmp_path / "dash" / "index.html"
+            target, payload = generate_dashboard.generate_dashboard_bundle(
+                output_path=out_html,
+                data_dir=data_dir,
+            )
+            self.assertEqual(target, out_html)
+            self.assertTrue(out_html.is_file())
+            self.assertTrue((out_html.parent / "assets" / "data.js").is_file())
+            self.assertIn("completeness", payload)
 
 
 if __name__ == "__main__":
