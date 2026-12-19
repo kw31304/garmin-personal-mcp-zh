@@ -33,6 +33,19 @@
    } | Select-Object refresh_token, expires_at
    ```
 
+### 3. Google Maps API Key（選填：星號路段顯示 Google 街道地圖）
+> **此步驟可完全略過**。若未填寫 `GOOGLE_MAPS_API_KEY`，儀錶板的星號路段會自動改用免費的 **OpenStreetMap（Leaflet）** 街道地圖（無網路時自動降級為內建 SVG 路線圖）。
+
+若偏好使用 **Google 街道地圖**，請依序申請並設定防護：
+1. 前往 [Google Cloud Console 憑證頁](https://console.cloud.google.com/apis/credentials) 選擇或建立專案（Google 地圖平台須啟用專案的計費帳號；`Maps JavaScript API` 每月內含 **10,000 次免費 Map loads**）。
+2. 前往「[API 和服務 → 程式庫](https://console.cloud.google.com/apis/library)」，搜尋並啟用 **`Maps JavaScript API`**（本儀錶板僅使用純街道地圖，無需額外啟用其他地圖或興趣點 API）。
+3. 回到「憑證」頁面點選「**建立憑證 → API 金鑰**」，複製產生的金鑰備用（將於下一步寫入 `.env` 的 `GOOGLE_MAPS_API_KEY`）。
+4. **安全與免費額度防護設定（強烈建議）**：
+   - **API 限制**：編輯該金鑰 →「API 限制 → 限制金鑰」，僅勾選 **`Maps JavaScript API`**。
+   - **每日配額上限**：前往「Google 地圖平台 → 配額（Quotas）→ `Maps JavaScript API`」，編輯 **`Map loads per day`**，取消勾選「Unlimited」並改為 **`250～300`**（`300 × 31 = 9,300` 次/月，避免異常重載或金鑰外流時超出每月 10,000 次免費額度而產生費用）。
+   - **應用程式限制（選填）**：若固定以本機／區網伺服器開啟（如 `http://localhost:8765/*`、`http://127.0.0.1:8765/*`、`http://<區網IP>:8765/*`），可於「網站」白名單加入這些網址；若會直接雙擊 `file://` 開啟 HTML 檔案，請保留為「無」並靠上一步的每日配額與 `.gitignore` 防護（勿將 `.env` 上傳至公開空間）。
+5. 建議另於「帳單 → 預算和快訊」設定低額通知（如每月 \$1～\$5 USD），作為額外帳單提醒。
+
 ---
 
 ## 第二步：安裝與環境設定
@@ -58,7 +71,7 @@ STRAVA_REFRESH_TOKEN=你的Strava_Refresh_Token
 # GOOGLE_MAPS_API_KEY=選填：Google Maps JavaScript API 金鑰（星號路段顯示 Google 街道地圖）
 ```
 
-> 若有填寫 `GOOGLE_MAPS_API_KEY`，星號路段會使用 Google 街道地圖（建議於 Google Cloud Console 設定「僅限 Maps JavaScript API」並限制每日 `Map loads per day` 約 `250～300`，避免超出每月 10,000 次免費額度）；未填寫時會自動改用 OpenStreetMap（Leaflet）或離線 SVG 路線圖。
+> `GOOGLE_MAPS_API_KEY` 取得與額度防護步驟見上方「第一步 → 3. Google Maps API Key」；留空或註解掉時將自動使用免費的 OpenStreetMap（Leaflet）或離線 SVG 路線圖。
 
 ---
 
