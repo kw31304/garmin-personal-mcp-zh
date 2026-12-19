@@ -3,8 +3,8 @@
 讓你的 AI 助理透過單一 MCP Server 同時讀取雙平台資料，並附帶**支援手機瀏覽的離線／互動整合儀錶板**與**智慧自動排程補齊**：
 
 - **Garmin Connect（健康與運動負荷）**：涵蓋 20 類健康、負荷與個人設定數據（睡眠、HRV、Body Battery、靜止心率、壓力、步數、靜態／動態／總卡路里、體重、VO2 Max、飲水、心率區間、體能年齡、輕量活動 EPOC 運動負荷摘要，以及針對有紀錄日期的逐日睡眠時間軸／5 分鐘 HRV／SpO2 血氧／全天心率時間軸）。
-- **Strava（運動紀錄）**：活動清單（附活動直達連結 `url` 與原始 `.fit` 下載連結 `export_original_url`）、單筆活動詳情、跑步整場最佳成績、各運動項目歷史統計與完整歷史同步。
-- **整合儀錶板（`dashboard/`）**：支援**深／淺色主題切換**的手機響應式（RWD）多頁多層分頁版面（`訓練日曆` / `運動統計` / `健康趨勢` / `資料完整度`），結合專屬 SVG 圖示資料夾（`dashboard/icons/`）、共用前端資源（`dashboard/assets/`）與精簡「同步」面板（超過 API 安全額度自動轉背景排程）。
+- **Strava（運動紀錄）**：活動清單（附活動直達連結 `url` 與原始 `.fit` 下載連結 `export_original_url`）、單筆活動詳情、跑步整場最佳成績、各運動項目歷史統計、**星號路段表現追蹤＋互動路線地圖／高度坡面圖＋自訂管理系統**與完整歷史同步。
+- **整合儀錶板（`dashboard/`）**：支援**深／淺色主題切換**的手機響應式（RWD）多頁多層分頁版面（`訓練日曆` / `運動統計` / `健康趨勢` / `資料完整度`），結合專屬 SVG 圖示資料夾（`dashboard/icons/`）、共用前端資源（`dashboard/assets/`）、iPhone 頂部回頁首支援與智慧並行同步（短期 TTL 快取略過未變動資料、超過 API 安全額度自動轉背景排程）。
 
 所有金鑰與同步資料只存在你自己的電腦（預設 `~/garmin-strava-data`），不經過第三方伺服器。
 
@@ -55,7 +55,10 @@ STRAVA_CLIENT_ID=你的Strava_Client_ID
 STRAVA_CLIENT_SECRET=你的Strava_Client_Secret
 STRAVA_REFRESH_TOKEN=你的Strava_Refresh_Token
 # FITNESS_DATA_DIR=~/garmin-strava-data
+# GOOGLE_MAPS_API_KEY=選填：Google Maps JavaScript API 金鑰（星號路段顯示 Google 街道地圖）
 ```
+
+> 若有填寫 `GOOGLE_MAPS_API_KEY`，星號路段會使用 Google 街道地圖（建議於 Google Cloud Console 設定「僅限 Maps JavaScript API」並限制每日 `Map loads per day` 約 `250～300`，避免超出每月 10,000 次免費額度）；未填寫時會自動改用 OpenStreetMap（Leaflet）或離線 SVG 路線圖。
 
 ---
 
@@ -127,9 +130,9 @@ python dashboard/serve.py --lan --auto-sync
 
 - **電腦瀏覽**：自動開啟 `http://127.0.0.1:8765/`
 - **手機瀏覽**：同一 Wi-Fi 下可使用終端機顯示的區域網路網址（`http://<區網IP>:8765/`），或直接以手機相機掃描終端機印出的 **QR Code** 開啟，介面自動切換為手機雙欄卡片與觸控圖表。
-- **底部固定導覽 ＋ 多頁多層分頁 ＋ 深／淺色主題切換**：第一層將 `訓練日曆`（`index.html`）、`運動統計`（`sport.html`，下含 5 個子分頁，涵蓋星號路段 VAM 與 PR 追蹤）、`健康趨勢`（`health.html`，下含 3 個子分頁）與 `資料完整度`（`sync.html`）固定於螢幕底部導覽列；頁首保留固定寬度「同步」按鈕與深／淺色主題切換鈕（自動記憶於 `localStorage`），搭配等寬數字與固定捲動槽避免分頁切換跳動。
-- **精簡「同步」按鈕＋自動排程**：頁首與「資料完整度」頁面皆提供單顆「同步」按鈕（`POST /api/sync/smart`），會自動更新 Garmin 與 Strava 最新資料；若剩餘待抓項目仍在 Strava 單輪安全額度內會直接同步完成，**若資料量超過 API 單輪限制則自動切換為背景排程**，等待 `:00/:15/:30/:45 UTC` 重置後接力抓完至 100%。
-- **完整度與原始檔連結**：精簡顯示 Strava 詳情進度、剩餘 API 額度與 Garmin 20 類健康／EPOC 覆蓋率，詳細明細收合於折疊區內；所有 Strava 活動名稱旁亦附上 **`.fit ↓`** 下載連結（`https://www.strava.com/activities/<id>/export_original`），供登入 Strava 後自行下載原始檔。
+- **底部固定導覽 ＋ 多頁多層分頁 ＋ 深／淺色主題切換**：第一層將 `訓練日曆`（`index.html`）、`運動統計`（`sport.html`，下含 5 個子分頁，涵蓋星號路段 VAM／PR 追蹤、Google Maps／OSM 互動路線圖與連動高度坡面圖、自訂別名與群組管理系統）、`健康趨勢`（`health.html`，下含 3 個子分頁）與 `資料完整度`（`sync.html`）固定於螢幕底部導覽列；頁首保留固定寬度「同步」按鈕與深／淺色主題切換鈕（自動記憶於 `localStorage`），搭配獨立捲動容器、等寬數字與固定捲動槽避免分頁切換跳動並支援 iPhone 點擊頂部回頁首。
+- **智慧並行同步＋自動排程**：頁首與「資料完整度」頁面皆提供單顆「同步」按鈕（`POST /api/sync/smart`），支援 **Garmin + Strava 並行同步**、Garmin 短期 TTL 快取（10–15 分鐘內重複點擊略過未過期區塊，無錯誤區塊時不額外驗證連線）、與單次雙輸出聚合；若完全無資料變動則直接略過儀錶板重建。若資料量超過 API 單輪安全額度，將自動切換為背景排程並依剩餘額度動態調整間隔，等待 `:00/:15/:30/:45 UTC` 重置後接力抓完至 100%。
+- **完整度與原始檔連結**：精簡顯示 Strava 詳情進度、剩餘 API 額度與 Garmin 20 類健康／EPOC 覆蓋率，詳細明細收合於折疊區內；所有 Strava 活動名稱旁亦附上 **`.fit ↓`** 下載連結（`https://www.strava.com/activities/<id>/export_original`），供登入 Strava 後自行下載原始檔；星號路段挑戰明細亦提供日期跳轉日曆與時間／PR 對齊顯示。
 
 ### 純靜態離線生成
 若只需產生靜態 HTML 與資料檔（無需啟動背景伺服器）：
@@ -148,10 +151,10 @@ Strava 免費 API 上限為 **每 15 分鐘 100 次讀取 / 每日 1,000 次讀�
 
 1. **Header 即時讀取（非盲目估算）**：每次收到 Strava API 回應即解析 `X-ReadRateLimit-Usage` / `X-ReadRateLimit-Limit`（與 `X-RateLimit-*`），記錄至 `strava/rate_limit.json`；僅在跨入尚未發送請求的新 15 分鐘／UTC 跨日視窗時，依官方重置時間將用量歸零。
 2. **安全額度緩衝**：一般查詢保留安全餘量，批次補齊與自動排程預設保留 15 分鐘 `10` 次、每日 `50` 次緩衝，到達門檻即停止並進入重置等待。
-3. **增量與本地快取**：
-   - `activities_index.json` 以 `per_page=200` 分頁抓取，之後僅用 `after` 增量更新，並設 5 分鐘 TTL 快取。
-   - 單筆 `detail.json` 下載後永久快取於本機，重複查詢消耗 `0` 次額度。
-   - OAuth Access Token 快取於 `.token_cache.json`（效期內重啟免重刷）。
+3. **增量、TTL 快取與動態節流**：
+   - **Strava**：`activities_index.json` 以 `per_page=200` 分頁增量抓取並偵測新增／變動活動（`new_activities` / `changed_activities`）；星號路段（`starred_segments.json`）僅在發現新活動時強制更新，否則沿用 15 分鐘 TTL 快取；單筆活動 `detail.json` 與路段串流 `segments/streams/<id>.json` 下載後永久快取於本機；補抓時依剩餘 15 分鐘額度動態調整請求間隔（`0.05s～0.35s`）。
+   - **Garmin**：近期健康區間與活動索引採 `600s`、高解析逐日明細與健齡採 `900s`、靜態帳號／心率區間快照採 `43200s` 本機 TTL 快取，短時間內重複點擊同步不會重複請求 API（指定強制重抓仍會更新）。
+   - **OAuth Access Token**：快取於 `.token_cache.json`（效期內重啟免重刷）。
 
 ---
 
@@ -169,8 +172,10 @@ garmin-personal-mcp-zh/
 │   ├── icons/             # 專屬 SVG 圖示與 favicon.svg
 │   ├── completeness.py    # Garmin / Strava 本機完整度稽核與遠端比對
 │   ├── auto_sync.py       # 跨 15 分鐘視窗自動排程補齊引擎
-│   ├── generate_dashboard.py # 多頁多層 RWD HTML 與 data.js 產生器
-│   ├── serve.py           # 本機互動 HTTP 伺服器與同步 API
+│   ├── generate_dashboard.py # 多頁多層 RWD HTML 與 data.js 產生器（單次 Bundle 輸出）
+│   ├── qr_terminal.py        # 零依賴純 Python 終端機 QR Code 產生器
+│   ├── starred_prefs.py      # 星號路段管理系統設定（別名／群組／目標）持久化
+│   └── serve.py              # 本機互動 HTTP 伺服器與同步／偏好 API
 │   └── 啟動儀錶板.bat      # Windows 一鍵啟動腳本（含 --lan --auto-sync）
 ├── docs/
 │   ├── DASHBOARD.md       # 儀錶板規格與擴充指南
