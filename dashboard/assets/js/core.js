@@ -1,0 +1,233 @@
+/* Shared core utilities, formatters, scroll/storage helpers, theme & subtab controls */
+(() => {
+  const GS = (window.GS = window.GS || {});
+  GS.pages = GS.pages || {};
+
+  const DATA = window.DASHBOARD_DATA || { strava: {}, garmin: {}, completeness: {} };
+  let activeSubtab = "";
+
+  function ssGet(key) {
+    try { return sessionStorage.getItem(key); } catch (_) { return null; }
+  }
+  function ssSet(key, val) {
+    try { sessionStorage.setItem(key, String(val)); } catch (_) {}
+  }
+
+  function getActiveSubtab() {
+    return activeSubtab;
+  }
+  function setActiveSubtab(subId) {
+    activeSubtab = subId || "";
+  }
+
+  function scrollStorageKey(pageKey, subId) {
+    return subId ? `gs_scroll_${pageKey}_${subId}` : `gs_scroll_${pageKey}`;
+  }
+  function getDocScrollY() {
+    return window.scrollY || window.pageYOffset || document.documentElement?.scrollTop || document.body?.scrollTop || 0;
+  }
+  function setDocScrollY(y, smooth = false) {
+    const top = Number.isFinite(y) && y > 0 ? y : 0;
+    if (typeof window.scrollTo === "function") {
+      try {
+        window.scrollTo({ top, left: 0, behavior: smooth ? "smooth" : "auto" });
+      } catch (_) {
+        window.scrollTo(0, top);
+      }
+    }
+    if (document.documentElement) document.documentElement.scrollTop = top;
+    if (document.body) document.body.scrollTop = top;
+    const shell = document.getElementById("app-shell");
+    if (shell) shell.scrollTop = top;
+  }
+  function saveScrollNow(pageKey) {
+    ssSet(scrollStorageKey(pageKey, activeSubtab), Math.round(getDocScrollY()));
+  }
+  function restoreScrollNow(pageKey, subId) {
+    const raw = ssGet(scrollStorageKey(pageKey, subId));
+    const y = raw !== null ? Number(raw) : 0;
+    setDocScrollY(Number.isFinite(y) && y > 0 ? y : 0, false);
+  }
+  function jumpToCalendarDate(dateIso, fromPage) {
+    if (!dateIso) return;
+    if (fromPage) saveScrollNow(fromPage);
+    ssSet("gs_cal_month", String(dateIso).slice(0, 7));
+    ssSet("gs_cal_date", String(dateIso));
+    ssSet("gs_scroll_calendar", 0);
+    location.href = "index.html";
+  }
+
+  const SPORT_COLORS = {
+    Ride: "#fc5200",
+    VirtualRide: "#fb923c",
+    GravelRide: "#f59e0b",
+    Run: "#10b981",
+    TrailRun: "#34d399",
+    WeightTraining: "#818cf8",
+    Swim: "#00b4d8",
+    Hike: "#a3e635",
+    Other: "#94a3b8",
+  };
+
+  const TE_LABELS = {
+    LACTATE_THRESHOLD: "乳酸閾值",
+    TEMPO: "節奏耐力",
+    AEROBIC_BASE: "有氧基礎",
+    VO2_MAX: "最大攝氧量",
+    ANAEROBIC_CAPACITY: "無氧耐力",
+    SPEED: "速度訓練",
+    RECOVERY: "恢復騎乘",
+    NO_BENEFIT: "無顯著負荷",
+    OVERREACHING: "過度負荷",
+  };
+
+  function fmtTeLabel(lbl) {
+    return lbl ? (TE_LABELS[lbl] || lbl) : "";
+  }
+  function fmtClimbCat(cat) {
+    return { 5: "HC", 4: "Cat 1", 3: "Cat 2", 2: "Cat 3", 1: "Cat 4" }[Number(cat)] || "";
+  }
+  function esc(v) {
+    if (v === null || v === undefined) return "";
+    return String(v).replace(/[&<>"']/g, c => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
+    }[c]));
+  }
+  function ico(name, cls = "ico") {
+    return `<img src="icons/${esc(name)}.svg" alt="" class="${esc(cls)}" />`;
+  }
+  function fmtVal(v, suffix = "") {
+    if (v === null || v === undefined || Number.isNaN(v)) {
+      return '<span style="color:var(--muted)">尚無資料</span>';
+    }
+    return `${esc(v)}${suffix ? `<span class="kpi-unit">${esc(suffix)}</span>` : ""}`;
+  }
+  function sportColor(sp) {
+    return SPORT_COLORS[sp] || "#64748b";
+  }
+  function actLink(a, label) {
+    if (!a) return "";
+    const text = label !== undefined ? label : (a.name || a.activity_id || "");
+    const href = a.url || (a.activity_id ? `https://www.strava.com/activities/${a.activity_id}` : "");
+    if (!href) return esc(text);
+    return `<a class="act-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)}${ico("external-link", "ico-raw")}</a>`;
+  }
+  function fitLink(a) {
+    if (!a) return "";
+    const href = a.export_original_url || (a.activity_id ? `https://www.strava.com/activities/${a.activity_id}/export_original` : "");
+    if (!href) return "";
+    return `<a class="fit-link" href="${esc(href)}" target="_blank" rel="noopener noreferrer" title="從 Strava 下載原始 .fit 檔（需登入 Strava）">${ico("download", "ico-raw")}.fit</a>`;
+  }
+
+  /* Theme Toggle */
+  function getTheme() {
+    return document.documentElement.dataset.theme === "light" ? "light" : "dark";
+  }
+  function applyTheme(theme) {
+    const t = theme === "light" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    try { localStorage.setItem("gs_theme", t); } catch (_) {}
+    const btn = document.getElementById("theme-toggle");
+    if (btn) {
+      btn.innerHTML = ico(t === "dark" ? "sun" : "moon");
+      btn.title = t === "dark" ? "切換為淺色主題" : "切換為深色主題";
+      btn.setAttribute("aria-label", btn.title);
+    }
+    if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {
+      window.dispatchEvent(new CustomEvent("gs:themechange", { detail: { theme: t } }));
+    }
+  }
+  function initTheme() {
+    applyTheme(getTheme());
+    document.getElementById("theme-toggle")?.addEventListener("click", () => {
+      applyTheme(getTheme() === "dark" ? "light" : "dark");
+    });
+  }
+
+  /* Level-2 Sub-Tabs */
+  function bindSubtabs(contentRoot, tabs) {
+    const pageKey = document.body.dataset.page || "";
+    const dockSlot = document.getElementById("bottom-subtabs");
+    const tabHost = dockSlot || contentRoot;
+    const savedSub = ssGet(`gs_subtab_${pageKey}`);
+    const hasSaved = Boolean(Array.isArray(tabs) && tabs.some(t => t.id === savedSub));
+    const initialSub = hasSaved ? savedSub : (Array.isArray(tabs) && tabs[0] ? tabs[0].id : "");
+    activeSubtab = initialSub;
+
+    if (dockSlot && Array.isArray(tabs)) {
+      dockSlot.innerHTML = tabs.map(t =>
+        `<button class="subtab-btn${t.id === initialSub ? " active" : ""}" data-sub="${esc(t.id)}">${esc(t.label)}</button>`
+      ).join("");
+    }
+    if (initialSub) {
+      contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${initialSub}`));
+    }
+    tabHost.querySelectorAll(".subtab-btn").forEach(btn => {
+      btn.addEventListener("click", () => {
+        const target = btn.dataset.sub;
+        if (target === activeSubtab) {
+          setDocScrollY(0, true);
+          saveScrollNow(pageKey);
+          return;
+        }
+        saveScrollNow(pageKey);
+        activeSubtab = target;
+        ssSet(`gs_subtab_${pageKey}`, target);
+        tabHost.querySelectorAll(".subtab-btn").forEach(b => b.classList.toggle("active", b === btn));
+        contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${target}`));
+        restoreScrollNow(pageKey, target);
+        if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {
+          window.dispatchEvent(new CustomEvent("gs:subtabchange", { detail: { subtab: target } }));
+        }
+      });
+    });
+  }
+
+  function renderMeta() {
+    const updatedAt = DATA.generated_at || (DATA.completeness && DATA.completeness.checked_at) || "—";
+    const metaEl = document.getElementById("meta-line");
+    if (metaEl) {
+      metaEl.textContent = `最後更新：${updatedAt}`;
+    }
+  }
+
+  function initBottomDockGuard() {
+    const vv = window.visualViewport;
+    if (!vv || !vv.addEventListener) return;
+    const syncKb = () => {
+      const kbOpen = vv.height < (window.innerHeight || vv.height) - 130;
+      document.body.classList?.toggle("kb-open", kbOpen);
+    };
+    vv.addEventListener("resize", syncKb);
+  }
+
+  GS.DATA = DATA;
+  GS.core = {
+    DATA,
+    SPORT_COLORS,
+    TE_LABELS,
+    ssGet,
+    ssSet,
+    getActiveSubtab,
+    setActiveSubtab,
+    getDocScrollY,
+    setDocScrollY,
+    saveScrollNow,
+    restoreScrollNow,
+    jumpToCalendarDate,
+    fmtTeLabel,
+    fmtClimbCat,
+    esc,
+    ico,
+    fmtVal,
+    sportColor,
+    actLink,
+    fitLink,
+    getTheme,
+    applyTheme,
+    initTheme,
+    bindSubtabs,
+    renderMeta,
+    initBottomDockGuard,
+  };
+})();

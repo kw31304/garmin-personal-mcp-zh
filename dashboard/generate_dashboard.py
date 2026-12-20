@@ -871,6 +871,37 @@ def build_dashboard_payload(data_dir: Path | None = None) -> dict[str, Any]:
     }
 
 
+PAGE_SCRIPTS: dict[str, list[str]] = {
+    "calendar": [
+        "assets/js/core.js",
+        "assets/js/swipe.js",
+        "assets/js/sync.js",
+        "assets/js/page-calendar.js",
+    ],
+    "sport": [
+        "assets/js/core.js",
+        "assets/js/charts.js",
+        "assets/js/swipe.js",
+        "assets/js/sync.js",
+        "assets/js/starred-prefs.js",
+        "assets/js/starred-map.js",
+        "assets/js/starred-modal.js",
+        "assets/js/starred-ui.js",
+        "assets/js/page-sport.js",
+    ],
+    "health": [
+        "assets/js/core.js",
+        "assets/js/charts.js",
+        "assets/js/sync.js",
+        "assets/js/page-health.js",
+    ],
+    "sync": [
+        "assets/js/core.js",
+        "assets/js/sync.js",
+    ],
+}
+
+
 def _sync_static_assets(out_dir: Path) -> None:
     if out_dir.resolve() == _DASH_DIR.resolve():
         return
@@ -878,10 +909,15 @@ def _sync_static_assets(out_dir: Path) -> None:
         src_sub = _DASH_DIR / sub
         dst_sub = out_dir / sub
         if src_sub.is_dir():
-            dst_sub.mkdir(parents=True, exist_ok=True)
-            for f in src_sub.iterdir():
-                if f.is_file() and f.name != "data.js":
-                    shutil.copy2(f, dst_sub / f.name)
+            for f in src_sub.rglob("*"):
+                if not f.is_file():
+                    continue
+                rel = f.relative_to(src_sub)
+                if sub == "assets" and rel.as_posix() == "data.js":
+                    continue
+                dst_file = dst_sub / rel
+                dst_file.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(f, dst_file)
 
 
 def generate_dashboard_bundle(
@@ -909,10 +945,13 @@ def generate_dashboard_bundle(
             for i, (sid, slabel) in enumerate(subtabs)
         )
         extra_head = ""
-        extra_scripts = ""
+        script_tags: list[str] = []
         if page_key == "sport":
             extra_head = '\n<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">'
-            extra_scripts = '\n<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>'
+            script_tags.append('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>')
+        for src in PAGE_SCRIPTS.get(page_key, []):
+            script_tags.append(f'<script src="{src}"></script>')
+        extra_scripts = ("\n" + "\n".join(script_tags)) if script_tags else ""
         page_path = out_dir / filename
         page_path.write_text(
             PAGE_TEMPLATE.format(

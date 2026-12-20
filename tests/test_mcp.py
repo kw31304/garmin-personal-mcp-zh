@@ -329,6 +329,8 @@ class DashboardCompletenessAndServeTests(unittest.TestCase):
                     ("/sync.html", "text/html"),
                     ("/assets/styles.css", "text/css"),
                     ("/assets/app.js", "application/javascript"),
+                    ("/assets/js/core.js", "application/javascript"),
+                    ("/assets/js/page-sport.js", "application/javascript"),
                     ("/assets/data.js", "application/javascript"),
                     ("/icons/sun.svg", "image/svg+xml"),
                     ("/icons/sliders.svg", "image/svg+xml"),

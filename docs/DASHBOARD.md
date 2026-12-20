@@ -78,8 +78,20 @@ dashboard/
 ├── health.html           # 健康趨勢（含 3 個第二層子分頁）
 ├── sync.html             # 資料完整度與同步頁面
 ├── assets/
-│   ├── styles.css        # 共用 RWD 樣式與深／淺色 CSS 變數
-│   ├── app.js            # 多頁共用渲染、分頁控制與主題切換邏輯
+│   ├── styles.css        # 共用 RWD 樣式與淺／深色玻璃磨砂 CSS 變數
+│   ├── app.js            # 精簡共用入口啟動腳本（初始化與分頁分派）
+│   ├── js/               # 依職責拆分的離線相容前端模組（window.GS）
+│   │   ├── core.js       # 共用工具、格式化、主題切換、分頁與捲動記憶
+│   │   ├── charts.js     # SVG 柱狀圖、平滑面積折線圖、互動甜甜圈圖
+│   │   ├── swipe.js      # 共用水平滑動手勢與換頁過場動畫
+│   │   ├── sync.js       # 本機互動伺服器偵測、輪詢與資料完整度頁
+│   │   ├── page-calendar.js # 訓練日曆頁（雙欄日曆與當日詳情）
+│   │   ├── page-sport.js    # 運動統計頁（里程碑、趨勢、歷史清單與最佳）
+│   │   ├── page-health.js   # 健康趨勢頁（睡眠、EPOC／恢復、身體組成）
+│   │   ├── starred-prefs.js # 星號路段群組／別名／目標時間資料模型
+│   │   ├── starred-map.js   # Google Maps（AdvancedMarkerElement）／Leaflet／SVG 與坡面連動
+│   │   ├── starred-modal.js # 星號路段快速編輯列與管理系統彈窗
+│   │   └── starred-ui.js    # 星號路段工作區（KPI、篩選、明細排序與總覽）
 │   └── data.js           # 預聚合個人數據（已列於 .gitignore）
 ├── icons/                # 專屬 SVG 圖示與 favicon.svg
 ├── completeness.py       # Garmin / Strava 本機完整度稽核與遠端比對

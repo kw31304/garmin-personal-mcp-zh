@@ -181,7 +181,7 @@ garmin-personal-mcp-zh/
 │   ├── strava_client.py   # Strava API v3 客戶端、Header 限流追蹤與快取
 │   └── server.py          # stdio JSON-RPC 2.0 MCP Server
 ├── dashboard/
-│   ├── assets/            # 共用樣式（styles.css）、腳本（app.js）與 data.js
+│   ├── assets/            # 樣式（styles.css）、入口（app.js）、模組化腳本（js/*.js）與 data.js
 │   ├── icons/             # 專屬 SVG 圖示與 favicon.svg
 │   ├── completeness.py    # Garmin / Strava 本機完整度稽核與遠端比對
 │   ├── auto_sync.py       # 跨 15 分鐘視窗自動排程補齊引擎
