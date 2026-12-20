@@ -1419,37 +1419,53 @@
     };
   }
 
-  const GOOGLE_DARK_STYLES = [
-    { elementType: "geometry", stylers: [{ color: "#1e293b" }] },
-    { elementType: "labels.text.stroke", stylers: [{ color: "#0f172a" }] },
-    { elementType: "labels.text.fill", stylers: [{ color: "#94a3b8" }] },
-    { featureType: "administrative.locality", elementType: "labels.text.fill", stylers: [{ color: "#cbd5e1" }] },
-    { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#64748b" }] },
-    { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#172536" }] },
-    { featureType: "road", elementType: "geometry", stylers: [{ color: "#334155" }] },
-    { featureType: "road", elementType: "geometry.stroke", stylers: [{ color: "#0f172a" }] },
-    { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#475569" }] },
-    { featureType: "road.highway", elementType: "labels.text.fill", stylers: [{ color: "#e2e8f0" }] },
-    { featureType: "transit", elementType: "geometry", stylers: [{ color: "#293548" }] },
-    { featureType: "water", elementType: "geometry", stylers: [{ color: "#0b1322" }] },
-    { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#64748b" }] },
-  ];
-
   let _gmapsPromise = null;
   let _gmapsFailed = false;
+  let _gmapsLibs = null;
   function ensureGoogleMaps(apiKey) {
     if (!apiKey || _gmapsFailed) return Promise.resolve(false);
-    if (window.google && window.google.maps && window.google.maps.Map) return Promise.resolve(true);
+    if (_gmapsLibs && _gmapsLibs.Map && _gmapsLibs.AdvancedMarkerElement) return Promise.resolve(true);
     if (_gmapsPromise) return _gmapsPromise;
     if (typeof document.createElement !== "function" || !document.head) return Promise.resolve(false);
+    const loadLibs = async () => {
+      const gm = window.google && window.google.maps;
+      if (!gm) return false;
+      try {
+        if (typeof gm.importLibrary === "function") {
+          const [mapsLib, markerLib, coreLib] = await Promise.all([
+            gm.importLibrary("maps"),
+            gm.importLibrary("marker"),
+            gm.importLibrary("core").catch(() => ({})),
+          ]);
+          const MapCtor = (mapsLib && mapsLib.Map) || gm.Map;
+          const AdvCtor = (markerLib && markerLib.AdvancedMarkerElement) || (gm.marker && gm.marker.AdvancedMarkerElement);
+          const ColorScheme = (coreLib && coreLib.ColorScheme) || gm.ColorScheme || null;
+          if (MapCtor && AdvCtor) {
+            _gmapsLibs = { Map: MapCtor, AdvancedMarkerElement: AdvCtor, ColorScheme };
+            return true;
+          }
+        }
+        if (gm.Map && gm.marker && gm.marker.AdvancedMarkerElement) {
+          _gmapsLibs = { Map: gm.Map, AdvancedMarkerElement: gm.marker.AdvancedMarkerElement, ColorScheme: gm.ColorScheme || null };
+          return true;
+        }
+      } catch (_) {}
+      return false;
+    };
+    if (window.google && window.google.maps) {
+      _gmapsPromise = loadLibs();
+      return _gmapsPromise;
+    }
     _gmapsPromise = new Promise(resolve => {
       window.gm_authFailure = () => {
         _gmapsFailed = true;
         resolve(false);
       };
-      window.__gsGmapsReady = () => resolve(Boolean(window.google && window.google.maps && window.google.maps.Map));
+      window.__gsGmapsReady = () => {
+        loadLibs().then(resolve);
+      };
       const sc = document.createElement("script");
-      sc.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&loading=async&callback=__gsGmapsReady`;
+      sc.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(apiKey)}&v=weekly&libraries=marker&loading=async&callback=__gsGmapsReady`;
       sc.async = true;
       sc.defer = true;
       sc.onerror = () => {
@@ -1459,6 +1475,19 @@
       document.head.appendChild(sc);
     });
     return _gmapsPromise;
+  }
+
+  function makeGoogleDotMarkerEl(fillColor, sizePx = 12, borderPx = 2) {
+    const dot = document.createElement("div");
+    dot.style.width = `${sizePx}px`;
+    dot.style.height = `${sizePx}px`;
+    dot.style.borderRadius = "50%";
+    dot.style.background = fillColor;
+    dot.style.border = `${borderPx}px solid #ffffff`;
+    dot.style.boxShadow = "0 1px 4px rgba(0, 0, 0, 0.38)";
+    dot.style.transform = "translateY(50%)";
+    dot.style.pointerEvents = "none";
+    return dot;
   }
 
   function gradeColor(g) {
@@ -2619,84 +2648,113 @@
           };
 
           const initGoogleStreetMap = () => {
-            if (!canvasEl || !window.google || !window.google.maps || !window.google.maps.Map) return false;
+            if (!canvasEl || !window.google || !window.google.maps || !_gmapsLibs || !_gmapsLibs.Map || !_gmapsLibs.AdvancedMarkerElement) return false;
             const gm = window.google.maps;
-            canvasEl.innerHTML = "";
-            const map = new gm.Map(canvasEl, {
-              mapTypeId: "roadmap",
-              mapTypeControl: false,
-              streetViewControl: false,
-              rotateControl: false,
-              fullscreenControl: true,
-              gestureHandling: "cooperative",
-              styles: getTheme() === "dark" ? GOOGLE_DARK_STYLES : null,
-            });
-            activeSegMap = map;
-
+            const { Map: MapCtor, AdvancedMarkerElement, ColorScheme } = _gmapsLibs;
             const path = mapPts.map(p => ({ lat: p[0], lng: p[1] }));
             const bounds = new gm.LatLngBounds();
             path.forEach(pt => bounds.extend(pt));
-
-            new gm.Polyline({ path, map, strokeColor: "#0f172a", strokeOpacity: 0.35, strokeWeight: 6, clickable: false, zIndex: 1 });
-            new gm.Polyline({ path, map, strokeColor: "#fc5200", strokeOpacity: 0.96, strokeWeight: 4, clickable: false, zIndex: 2 });
-            const hitLine = new gm.Polyline({ path, map, strokeColor: "#fc5200", strokeOpacity: 0.001, strokeWeight: 20, clickable: true, zIndex: 3 });
-
             const sp = startLl || mapPts[0];
             const ep = endLl || mapPts[mapPts.length - 1];
-            new gm.Marker({
-              position: { lat: sp[0], lng: sp[1] },
-              map,
-              title: "起點",
-              zIndex: 4,
-              icon: { path: gm.SymbolPath.CIRCLE, scale: 6, fillColor: "#10b981", fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 2 },
-            });
-            new gm.Marker({
-              position: { lat: ep[0], lng: ep[1] },
-              map,
-              title: "終點",
-              zIndex: 4,
-              icon: { path: gm.SymbolPath.CIRCLE, scale: 6, fillColor: "#ef4444", fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 2 },
-            });
 
-            const hoverPin = new gm.Marker({
-              position: { lat: sp[0], lng: sp[1] },
-              map,
-              clickable: false,
-              visible: false,
-              zIndex: 10,
-              icon: { path: gm.SymbolPath.CIRCLE, scale: 6.5, fillColor: "#38bdf8", fillOpacity: 1, strokeColor: "#ffffff", strokeWeight: 2.2 },
-            });
-            mapHoverCtrl = {
-              setCursor: (lat, lng) => {
-                hoverPin.setPosition({ lat, lng });
-                if (!hoverPin.getVisible()) hoverPin.setVisible(true);
-              },
-              clearCursor: () => {
-                if (hoverPin.getVisible()) hoverPin.setVisible(false);
-              },
+            let map = null;
+            let hitLine = null;
+            let startMarker = null;
+            let endMarker = null;
+            let hoverPin = null;
+
+            const disposeInstance = () => {
+              if (startMarker) { startMarker.map = null; startMarker = null; }
+              if (endMarker) { endMarker.map = null; endMarker = null; }
+              if (hoverPin) { hoverPin.map = null; hoverPin = null; }
+              if (hitLine) { gm.event.clearInstanceListeners(hitLine); hitLine = null; }
+              if (map) { gm.event.clearInstanceListeners(map); map = null; }
             };
 
-            hitLine.addListener("mousemove", ev => {
-              if (ev && ev.latLng) {
-                const idx = nearestElevIdx(ev.latLng.lat(), ev.latLng.lng());
-                if (idx >= 0) syncElevAtIdx(idx, true);
+            const mountInstance = () => {
+              disposeInstance();
+              canvasEl.innerHTML = "";
+              const isDark = getTheme() === "dark";
+              const mapOpts = {
+                mapId: "DEMO_MAP_ID",
+                mapTypeId: "roadmap",
+                mapTypeControl: false,
+                streetViewControl: false,
+                rotateControl: false,
+                fullscreenControl: true,
+                gestureHandling: "cooperative",
+              };
+              if (ColorScheme) {
+                mapOpts.colorScheme = isDark ? ColorScheme.DARK : ColorScheme.LIGHT;
               }
-            });
-            hitLine.addListener("mouseout", () => clearElevSync(true));
-            map.addListener("mouseout", () => clearElevSync(true));
+              map = new MapCtor(canvasEl, mapOpts);
+              activeSegMap = map;
+
+              new gm.Polyline({ path, map, strokeColor: "#0f172a", strokeOpacity: 0.35, strokeWeight: 6, clickable: false, zIndex: 1 });
+              new gm.Polyline({ path, map, strokeColor: "#fc5200", strokeOpacity: 0.96, strokeWeight: 4, clickable: false, zIndex: 2 });
+              hitLine = new gm.Polyline({ path, map, strokeColor: "#fc5200", strokeOpacity: 0.001, strokeWeight: 20, clickable: true, zIndex: 3 });
+
+              startMarker = new AdvancedMarkerElement({
+                position: { lat: sp[0], lng: sp[1] },
+                map,
+                title: "起點",
+                zIndex: 4,
+                content: makeGoogleDotMarkerEl("#10b981", 12, 2),
+              });
+              endMarker = new AdvancedMarkerElement({
+                position: { lat: ep[0], lng: ep[1] },
+                map,
+                title: "終點",
+                zIndex: 4,
+                content: makeGoogleDotMarkerEl("#ef4444", 12, 2),
+              });
+
+              hoverPin = new AdvancedMarkerElement({
+                position: { lat: sp[0], lng: sp[1] },
+                map: null,
+                zIndex: 10,
+                content: makeGoogleDotMarkerEl("#38bdf8", 13, 2.2),
+              });
+
+              hitLine.addListener("mousemove", ev => {
+                if (ev && ev.latLng) {
+                  const idx = nearestElevIdx(ev.latLng.lat(), ev.latLng.lng());
+                  if (idx >= 0) syncElevAtIdx(idx, true);
+                }
+              });
+              hitLine.addListener("mouseout", () => clearElevSync(true));
+              map.addListener("mouseout", () => clearElevSync(true));
+            };
 
             const fitRoute = () => {
+              if (!map) return;
               try {
                 gm.event.trigger(map, "resize");
                 map.fitBounds(bounds, 24);
               } catch (_) {}
             };
+
+            mapHoverCtrl = {
+              setCursor: (lat, lng) => {
+                if (!hoverPin || !map) return;
+                hoverPin.position = { lat, lng };
+                if (hoverPin.map !== map) hoverPin.map = map;
+              },
+              clearCursor: () => {
+                if (hoverPin && hoverPin.map !== null) hoverPin.map = null;
+              },
+            };
+
+            mountInstance();
             fitRoute();
             if (typeof requestAnimationFrame === "function") requestAnimationFrame(fitRoute);
 
-            detailBox.querySelector("#seg-map-reset-btn")?.addEventListener("click", fitRoute);
+            const resetBtn = detailBox.querySelector("#seg-map-reset-btn");
+            resetBtn?.addEventListener("click", fitRoute);
             const onThemeChange = () => {
-              map.setOptions({ styles: getTheme() === "dark" ? GOOGLE_DARK_STYLES : null });
+              mountInstance();
+              fitRoute();
+              if (typeof requestAnimationFrame === "function") requestAnimationFrame(fitRoute);
             };
             const onSubtabChange = e => { if (e && e.detail && e.detail.subtab === "sp-starred") setTimeout(fitRoute, 50); };
             const onToggle = () => {
@@ -2708,11 +2766,11 @@
             window.addEventListener?.("gs:subtabchange", onSubtabChange);
             mapDet?.addEventListener("toggle", onToggle);
             cleanups.push(() => {
+              resetBtn?.removeEventListener("click", fitRoute);
               window.removeEventListener?.("gs:themechange", onThemeChange);
               window.removeEventListener?.("gs:subtabchange", onSubtabChange);
               mapDet?.removeEventListener("toggle", onToggle);
-              gm.event.clearInstanceListeners(map);
-              gm.event.clearInstanceListeners(hitLine);
+              disposeInstance();
             });
             return true;
           };
