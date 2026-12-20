@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-Hant" data-theme="dark">
+<html lang="zh-Hant" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-visual">
@@ -11,28 +11,51 @@ try{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.d
 <link rel="stylesheet" href="assets/styles.css">
 </head>
 <body data-page="sync">
+<div class="ambient-bg" aria-hidden="true"></div>
 <div class="app-shell" id="app-shell" tabindex="-1">
   <div class="wrap">
     <header class="header">
       <div class="header-inner">
         <div class="brand">
-          <h1><span class="dot-strava"></span><span class="dot-garmin"></span> Garmin 健康 ＋ Strava 運動</h1>
+          <div class="brand-avatar" aria-hidden="true"><span class="dot-strava"></span><span class="dot-garmin"></span></div>
+          <h1>Garmin × Strava</h1>
+        </div>
+        <div class="header-status">
+          <span class="status-orb" aria-hidden="true"></span>
           <div class="meta-line" id="meta-line"></div>
         </div>
         <div class="header-controls">
           <button class="nav-pill nav-sync-btn" id="hdr-sync-btn" type="button"><img src="icons/refresh-cw.svg" alt="" class="ico"><span>同步</span></button>
-          <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色主題" aria-label="切換主題"><img src="icons/sun.svg" alt="" class="ico"></button>
+          <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色主題" aria-label="切換主題"><img src="icons/moon.svg" alt="" class="ico"></button>
         </div>
       </div>
     </header>
 
-    <main id="page-sync"></main>
+    <div class="spatial-frame">
+      <aside class="side-rail" aria-label="側邊主導覽">
+        <a class="rail-item" data-nav="calendar" href="index.html" aria-label="訓練日曆"><img src="icons/calendar.svg" alt="" class="ico"><span class="rail-tip">訓練日曆</span></a>
+        <a class="rail-item" data-nav="sport" href="sport.html" aria-label="運動統計"><img src="icons/bike.svg" alt="" class="ico"><span class="rail-tip">運動統計</span></a>
+        <a class="rail-item" data-nav="health" href="health.html" aria-label="健康趨勢"><img src="icons/heart-pulse.svg" alt="" class="ico"><span class="rail-tip">健康趨勢</span></a>
+        <a class="rail-item active" data-nav="sync" href="sync.html" aria-label="資料完整度"><img src="icons/database.svg" alt="" class="ico"><span class="rail-tip">資料完整度</span></a>
+      </aside>
+
+      <div class="glass-stage">
+        <div class="page-head">
+          <div class="page-head-copy">
+            <h2 class="page-title">資料完整度</h2>
+            <p class="page-subtitle">檢視 Garmin 與 Strava 本機快取覆蓋狀態並執行智慧同步</p>
+          </div>
+          <div class="subtabs page-subtabs" id="bottom-subtabs" role="tablist" aria-label="子分頁"></div>
+        </div>
+
+        <main id="page-sync"></main>
+      </div>
+    </div>
   </div>
 </div>
 
 <nav class="bottom-nav" aria-label="主要分頁">
   <div class="bottom-dock">
-    <div class="subtabs bottom-subtabs" id="bottom-subtabs" role="tablist" aria-label="子分頁"></div>
     <div class="bottom-nav-inner">
       <a class="bottom-nav-item" data-nav="calendar" href="index.html"><img src="icons/calendar.svg" alt="" class="ico"><span>訓練日曆</span></a>
       <a class="bottom-nav-item" data-nav="sport" href="sport.html"><img src="icons/bike.svg" alt="" class="ico"><span>運動統計</span></a>

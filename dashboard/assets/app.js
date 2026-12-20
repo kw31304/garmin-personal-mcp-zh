@@ -142,21 +142,40 @@
     });
   }
 
-  /* ---------------- SVG Charts (Click + Mouse/Touch Drag Scrub) ---------------- */
+  /* ---------------- SVG Charts (Smooth Area, Pill Bars, Donut + Drag Scrub) ---------------- */
+  function buildSmoothPath(pts) {
+    if (!pts.length) return "";
+    if (pts.length === 1) return `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+    let d = `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const p0 = pts[Math.max(0, i - 1)];
+      const p1 = pts[i];
+      const p2 = pts[i + 1];
+      const p3 = pts[Math.min(pts.length - 1, i + 2)];
+      const cp1x = p1[0] + (p2[0] - p0[0]) / 6;
+      const cp1y = p1[1] + (p2[1] - p0[1]) / 6;
+      const cp2x = p2[0] - (p3[0] - p1[0]) / 6;
+      const cp2y = p2[1] - (p3[1] - p1[1]) / 6;
+      d += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2[0].toFixed(1)} ${p2[1].toFixed(1)}`;
+    }
+    return d;
+  }
+
   function renderBarChart(containerId, items, opts) {
     const { valueKey, labelKey, color, unit, tipFormatter } = opts;
-    const W = 560, H = 195, padL = 34, padR = 10, padT = 16, padB = 28;
+    const W = 560, H = 200, padL = 36, padR = 10, padT = 16, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
     const vals = items.map(d => Number(d[valueKey] || 0));
     const maxVal = Math.max(...vals, 1);
     const bw = cw / Math.max(items.length, 1);
-    const barW = Math.max(4, bw * 0.64);
+    const barW = Math.max(5, Math.min(24, bw * 0.58));
+    const barRx = Math.min(6, barW / 2);
 
     const gridLines = [0, 0.5, 1].map(f => {
       const y = padT + ch * (1 - f);
       const v = Math.round(maxVal * f * 10) / 10;
-      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--grid-line)" />` +
-             `<text x="${padL - 5}" y="${y + 3}" text-anchor="end" fill="var(--muted)" font-size="10">${v}</text>`;
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--grid-line)" stroke-dasharray="${f === 0 ? "" : "3 4"}" />` +
+             `<text x="${padL - 6}" y="${y + 3}" text-anchor="end" fill="var(--muted)" font-size="10">${v}</text>`;
     }).join("");
 
     const bars = items.map((d, i) => {
@@ -170,7 +189,7 @@
       const tip = esc(tipFormatter ? tipFormatter(d) : `${d[labelKey]}：${v} ${unit}`);
       return `<g class="svg-pt" data-idx="${i}" data-x="${cx.toFixed(1)}" data-tip="${tip}">` +
              `<rect x="${(padL + i * bw).toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${ch}" fill="transparent" />` +
-             `<rect class="bar-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(bh, v > 0 ? 2 : 0).toFixed(1)}" rx="3" fill="${fill}" opacity="0.9" />` +
+             `<rect class="bar-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(bh, v > 0 ? 3 : 0).toFixed(1)}" rx="${barRx.toFixed(1)}" fill="${fill}" opacity="0.92" />` +
              (showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="9.5">${esc(d[labelKey])}</text>` : "") +
              `</g>`;
     }).join("");
@@ -186,8 +205,9 @@
   }
 
   function renderLineChart(containerId, items, seriesList, unit, opts) {
-    const W = 560, H = 195, padL = 36, padR = 12, padT = 16, padB = 28;
+    const W = 560, H = 200, padL = 36, padR = 12, padT = 16, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
+    const baseY = padT + ch;
     const tl = opts && opts.targetLine && opts.targetLine.value !== null && opts.targetLine.value !== undefined && !Number.isNaN(Number(opts.targetLine.value))
       ? { value: Number(opts.targetLine.value), label: opts.targetLine.label || "目標", color: opts.targetLine.color || "#10b981" }
       : null;
@@ -202,8 +222,8 @@
     let maxV = Math.max(...allVals);
     if (minV === maxV) { minV -= 5; maxV += 5; }
     const span = maxV - minV;
-    const yMin = Math.max(0, Math.floor(minV - span * 0.12));
-    const yMax = Math.ceil(maxV + span * 0.12);
+    const yMin = Math.max(0, Math.floor(minV - span * 0.14));
+    const yMax = Math.ceil(maxV + span * 0.14);
 
     const mapX = i => padL + (items.length <= 1 ? cw / 2 : (i / (items.length - 1)) * cw);
     const mapY = v => padT + ch - ((v - yMin) / Math.max(yMax - yMin, 1)) * ch;
@@ -211,20 +231,44 @@
     const gridLines = [0, 0.5, 1].map(f => {
       const val = Math.round((yMin + (yMax - yMin) * f) * 10) / 10;
       const y = padT + ch * (1 - f);
-      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--grid-line)" />` +
-             `<text x="${padL - 5}" y="${y + 3}" text-anchor="end" fill="var(--muted)" font-size="10">${val}</text>`;
+      return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="var(--grid-line)" stroke-dasharray="${f === 0 ? "" : "3 4"}" />` +
+             `<text x="${padL - 6}" y="${y + 3}" text-anchor="end" fill="var(--muted)" font-size="10">${val}</text>`;
     }).join("");
 
-    const paths = seriesList.map(s => {
-      const pts = items.map((d, i) => d[s.key] !== null && d[s.key] !== undefined ? [mapX(i), mapY(Number(d[s.key]))] : null);
-      let dAttr = "", started = false;
-      pts.forEach(p => {
-        if (!p) { started = false; return; }
-        dAttr += (started ? " L " : "M ") + `${p[0].toFixed(1)} ${p[1].toFixed(1)}`;
-        started = true;
+    const gradDefs = seriesList.map((s, si) => {
+      const gid = `${containerId}-grad-${si}`;
+      return `<linearGradient id="${esc(gid)}" x1="0" y1="0" x2="0" y2="1">` +
+             `<stop offset="0%" stop-color="${s.color}" stop-opacity="0.26" />` +
+             `<stop offset="100%" stop-color="${s.color}" stop-opacity="0.01" />` +
+             `</linearGradient>`;
+    }).join("");
+
+    const paths = seriesList.map((s, si) => {
+      const gid = `${containerId}-grad-${si}`;
+      const segments = [];
+      let curSeg = [];
+      items.forEach((d, i) => {
+        if (d[s.key] !== null && d[s.key] !== undefined) {
+          curSeg.push([mapX(i), mapY(Number(d[s.key]))]);
+        } else if (curSeg.length) {
+          segments.push(curSeg);
+          curSeg = [];
+        }
       });
-      const dots = pts.map(p => p ? `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.6" fill="${s.color}" />` : "").join("");
-      return `<path d="${dAttr}" fill="none" stroke="${s.color}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />${dots}`;
+      if (curSeg.length) segments.push(curSeg);
+
+      const segHtml = segments.map(seg => {
+        const lineD = buildSmoothPath(seg);
+        const areaD = seg.length >= 2
+          ? `${lineD} L ${seg[seg.length - 1][0].toFixed(1)} ${baseY.toFixed(1)} L ${seg[0][0].toFixed(1)} ${baseY.toFixed(1)} Z`
+          : "";
+        return (areaD ? `<path d="${areaD}" fill="url(#${esc(gid)})" />` : "") +
+               `<path d="${lineD}" fill="none" stroke="${s.color}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" />`;
+      }).join("");
+
+      const showDots = items.length <= 24;
+      const dots = showDots ? segments.flat().map(p => `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.4" fill="${s.color}" />`).join("") : "";
+      return `${segHtml}${dots}`;
     }).join("");
 
     const hitW = cw / Math.max(items.length, 1);
@@ -237,7 +281,7 @@
       const rings = seriesList.map(s => {
         const raw = d[s.key];
         if (raw === null || raw === undefined) return "";
-        return `<circle class="pt-ring" cx="${x.toFixed(1)}" cy="${mapY(Number(raw)).toFixed(1)}" r="5" fill="var(--card)" stroke="${s.color}" stroke-width="2.4" />`;
+        return `<circle class="pt-ring" cx="${x.toFixed(1)}" cy="${mapY(Number(raw)).toFixed(1)}" r="5" fill="#ffffff" stroke="${s.color}" stroke-width="2.5" />`;
       }).join("");
       return `<g class="svg-pt" data-idx="${i}" data-x="${x.toFixed(1)}" data-date="${esc(d.date || "")}" data-tip="${esc(tipText)}">` +
              `<rect x="${(x - hitW / 2).toFixed(1)}" y="${padT}" width="${hitW.toFixed(1)}" height="${ch}" fill="transparent" />` +
@@ -256,13 +300,52 @@
 
     return `<div class="chart-wrap" id="${containerId}">
       <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="line" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
+        <defs>${gradDefs}</defs>
         ${gridLines}
         ${targetSvg}
-        <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
+        <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${baseY}" visibility="hidden" />
         ${paths}
         ${hitTargets}
       </svg>
       <div class="chart-tip">點選或左右拖曳圖表查看數值</div>
+    </div>`;
+  }
+
+  function renderDonutBreakdown(containerId, items, centerTop, centerVal, centerSub) {
+    if (!Array.isArray(items) || !items.length) return `<div class="empty-note">尚無資料</div>`;
+    const r = 64, cx = 88, cy = 88;
+    const circ = 2 * Math.PI * r;
+    const gap = items.length > 1 ? 3 : 0;
+    let offset = 0;
+
+    const arcs = items.map((it, idx) => {
+      const frac = Math.max(0, Number(it.pct || 0)) / 100;
+      const segLen = Math.max(0, frac * circ - gap);
+      const dashArray = `${segLen.toFixed(2)} ${(circ - segLen).toFixed(2)}`;
+      const dashOffset = (-offset).toFixed(2);
+      offset += frac * circ;
+      return `<circle class="donut-arc" data-didx="${idx}" data-tip="${esc(it.tip)}" cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${it.color}" stroke-width="20" stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}" transform="rotate(-90 ${cx} ${cy})" />`;
+    }).join("");
+
+    const rows = items.map((it, idx) => `
+      <div class="cat-bar-row" data-didx="${idx}" data-tip="${esc(it.tip)}">
+        <div class="cat-bar-name"><span class="cat-bar-dot" style="background:${it.color}"></span><span>${esc(it.label)}</span></div>
+        <div class="cat-bar-track"><div class="cat-bar-fill" style="width:${Math.min(100, Math.max(2, Number(it.pct || 0)))}%;background:${it.color}"></div></div>
+        <div class="cat-bar-pct">${it.pct}%</div>
+      </div>`).join("");
+
+    return `<div class="chart-wrap donut-panel" id="${containerId}">
+      <div class="donut-hero">
+        <svg class="donut-svg" viewBox="0 0 176 176" aria-label="${esc(centerTop)}">
+          <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--border)" stroke-width="20" />
+          ${arcs}
+          <text x="${cx}" y="${cy - 14}" text-anchor="middle" fill="var(--muted)" font-size="10.5" font-weight="600">${esc(centerTop)}</text>
+          <text x="${cx}" y="${cy + 9}" text-anchor="middle" fill="var(--text-strong)" font-size="22" font-weight="750">${esc(centerVal)}</text>
+          <text x="${cx}" y="${cy + 25}" text-anchor="middle" fill="var(--muted)" font-size="10">${esc(centerSub)}</text>
+        </svg>
+      </div>
+      <div class="cat-bars">${rows}</div>
+      <div class="chart-tip">點選或滑過類別查看詳細比例</div>
     </div>`;
   }
 
@@ -409,6 +492,22 @@
             selectSeg(segAtClientX(t.clientX));
           }
         }, { passive: false });
+      }
+
+      if (tipEl && wrap.classList.contains("donut-panel")) {
+        const arcs = [...wrap.querySelectorAll(".donut-arc")];
+        const rows = [...wrap.querySelectorAll(".cat-bar-row")];
+        const activateDonut = didx => {
+          wrap.classList.add("has-active");
+          arcs.forEach(a => a.classList.toggle("active", a.dataset.didx === String(didx)));
+          rows.forEach(r => r.classList.toggle("active", r.dataset.didx === String(didx)));
+          const hit = rows.find(r => r.dataset.didx === String(didx)) || arcs.find(a => a.dataset.didx === String(didx));
+          if (hit && hit.dataset.tip) tipEl.textContent = hit.dataset.tip;
+        };
+        [...arcs, ...rows].forEach(node => {
+          node.addEventListener("mouseenter", () => activateDonut(node.dataset.didx));
+          node.addEventListener("click", () => activateDonut(node.dataset.didx));
+        });
       }
     });
   }
@@ -710,13 +809,14 @@
       const selObj = new Date(dIso + "T00:00:00");
       const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
       const selTitle = `${dIso}（週${weekdays[selObj.getDay()]}）`;
+      const isToday = dIso === todayIso;
 
       const selActsHtml = selActs.length
         ? selActs.map(a => `
-            <div class="act-card" style="margin-bottom:8px">
+            <div class="cal-act-item">
               <div class="act-card-top">
                 <span class="badge badge-strava">${esc(a.type)}</span>
-                <span style="font-size:0.78rem;color:var(--muted)">${esc((a.start_date_local || "").slice(11, 16))}</span>
+                <span style="font-size:0.76rem;color:var(--muted)">${esc((a.start_date_local || "").slice(11, 16))}</span>
               </div>
               <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
               <div class="act-card-metrics">
@@ -729,7 +829,7 @@
                 <div>卡路里<strong>${a.calories !== null && a.calories !== undefined ? `${Number(a.calories).toLocaleString()} kcal` : (a.kilojoules ? `${Math.round(a.kilojoules).toLocaleString()} kJ` : "—")}</strong></div>
               </div>
             </div>`).join("")
-        : `<div class="empty-note">當日無 Strava 運動紀錄（休息日）</div>`;
+        : `<div class="empty-note" style="padding:8px 0">當日無 Strava 運動紀錄（休息日）</div>`;
 
       const selHealthHtml = selHealth ? `
         <div class="health-chips">
@@ -744,56 +844,65 @@
           <div class="health-chip">靜態卡路里<strong>${selHealth.cal_rest !== undefined ? `${selHealth.cal_rest.toLocaleString()} kcal` : "—"}</strong></div>
           <div class="health-chip">動態卡路里<strong>${selHealth.cal_act !== undefined ? `${selHealth.cal_act.toLocaleString()} kcal` : "—"}</strong></div>
           <div class="health-chip">總卡路里<strong>${selHealth.cal_tot !== undefined ? `${selHealth.cal_tot.toLocaleString()} kcal` : "—"}</strong></div>
-          <div class="health-chip">Garmin EPOC 負荷<strong>${selHealth.epoc !== undefined ? selHealth.epoc : "—"}</strong></div>
+          <div class="health-chip">EPOC 負荷<strong>${selHealth.epoc !== undefined ? selHealth.epoc : "—"}</strong></div>
           <div class="health-chip">有氧／無氧效益<strong>${selHealth.aero_te !== undefined ? `${selHealth.aero_te} / ${selHealth.anaero_te ?? "—"}${selHealth.te_lbl ? `（${esc(fmtTeLabel(selHealth.te_lbl))}）` : ""}` : "—"}</strong></div>
           <div class="health-chip">體重 / VO2<strong>${selHealth.wt !== undefined ? `${selHealth.wt} kg` : "—"} / ${selHealth.vo2 !== undefined ? selHealth.vo2 : "—"}</strong></div>
-        </div>` : `<div class="empty-note">當日無 Garmin 健康紀錄</div>`;
+        </div>` : `<div class="empty-note" style="padding:8px 0">當日無 Garmin 健康紀錄</div>`;
 
       return `
-        <div style="font-weight:700;font-size:0.95rem;margin-bottom:10px;display:flex;align-items:center;gap:6px">${ico("calendar")} ${esc(selTitle)}</div>
-        <div class="grid-2">
-          <div>
-            <div class="kpi-label">Strava 運動紀錄</div>
-            ${selActsHtml}
+        <div class="card">
+          <div class="cal-side-head">
+            <div>
+              <div class="cal-side-title">${esc(selTitle)}</div>
+              <div class="cal-side-sub">${selActs.length ? `${selActs.length} 筆 Strava 運動紀錄` : "本日無運動紀錄"}</div>
+            </div>
+            <span class="badge ${isToday ? "badge-today" : ""}">${isToday ? "今日" : "已選取"}</span>
           </div>
-          <div>
-            <div class="kpi-label">Garmin 健康與恢復</div>
-            ${selHealthHtml}
+          ${selActsHtml}
+        </div>
+        <div class="card">
+          <div class="cal-side-head" style="margin-bottom:10px">
+            <div>
+              <div class="cal-side-title" style="font-size:0.98rem">Garmin 健康與恢復</div>
+              <div class="cal-side-sub">睡眠 · HRV · 熱量 · EPOC 負荷</div>
+            </div>
           </div>
+          ${selHealthHtml}
         </div>`;
     }
 
     const { enterStyle, enterCls, fadeCls, outHtml } = buildStageAnimMeta(anim, "cal-grid cal-grid-out");
 
     el.innerHTML = `
-      <div class="section-title">訓練日曆（Garmin 健康 ＋ Strava 運動）<span class="section-sub">點擊日期查看詳情 ｜ 左右拖曳或滑動切換月份</span></div>
-      <div class="card">
-        <div class="cal-toolbar">
-          <div class="cal-nav">
-            <button class="btn btn-sm" id="cal-prev" ${curIdx >= months.length - 1 ? "disabled" : ""} aria-label="上個月">${ico("chevron-left")}</button>
-            <select class="input-ctl" id="cal-month-sel" style="min-height:34px;padding:4px 8px">${monthOpts}</select>
-            <button class="btn btn-sm" id="cal-next" ${curIdx <= 0 ? "disabled" : ""} aria-label="下個月">${ico("chevron-right")}</button>
-            <button class="btn btn-sm" id="cal-latest">最新</button>
+      <div class="cal-layout">
+        <div class="card">
+          <div class="cal-toolbar">
+            <div class="cal-month-group">
+              <select class="cal-month-sel" id="cal-month-sel" aria-label="切換月份">${monthOpts}</select>
+              <div class="cal-month-meta">
+                <span><strong style="color:var(--strava)">${mActs} 次</strong> · ${(mSec / 3600).toFixed(1)} 小時 · ${mKm.toFixed(1)} km · 爬升 ${Math.round(mElev).toLocaleString()} m</span>
+                ${mStravaCal > 0 ? `<span>活動消耗 ${Math.round(mStravaCal).toLocaleString()} kcal</span>` : ""}
+              </div>
+            </div>
+            <div class="cal-nav">
+              <button class="cal-nav-pill" id="cal-latest" type="button">最新</button>
+              <button class="cal-nav-circle" id="cal-prev" type="button" ${curIdx >= months.length - 1 ? "disabled" : ""} aria-label="上個月">${ico("chevron-left")}</button>
+              <button class="cal-nav-circle" id="cal-next" type="button" ${curIdx <= 0 ? "disabled" : ""} aria-label="下個月">${ico("chevron-right")}</button>
+            </div>
           </div>
-          <div style="display:flex;gap:10px;font-size:0.74rem;color:var(--muted)">
-            <span><span class="cal-dot" style="background:var(--strava)"></span> 騎乘</span>
-            <span><span class="cal-dot" style="background:var(--green)"></span> 跑步/HRV</span>
-            <span><span class="cal-dot" style="background:#818cf8"></span> 睡眠</span>
+
+          <div class="cal-stage" id="cal-stage">
+            ${outHtml}
+            <div class="cal-grid${enterCls}" id="cal-grid-active" style="${enterStyle}">${dowHeaders}${cellsHtml}</div>
+            <div class="cal-swipe-badge" id="cal-swipe-badge"></div>
+          </div>
+
+          <div class="cal-summary${fadeCls}">
+            <span><strong style="color:var(--garmin)">Garmin 月均</strong>：睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} ｜ HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} ｜ 靜止心率 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} ｜ 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} ｜ 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）` : "—"}${mEpocDays > 0 ? ` ｜ 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
           </div>
         </div>
 
-        <div class="cal-summary${fadeCls}">
-          <span><strong style="color:var(--strava)">Strava 本月</strong>：${mActs} 次 ｜ ${(mSec / 3600).toFixed(1)} 小時 ｜ ${mKm.toFixed(1)} km ｜ 爬升 ${Math.round(mElev).toLocaleString()} m${mStravaCal > 0 ? ` ｜ 活動消耗 ${Math.round(mStravaCal).toLocaleString()} kcal` : ""}</span>
-          <span><strong style="color:var(--garmin)">Garmin 月均</strong>：睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} ｜ HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} ｜ 靜止心率 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} ｜ 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} ｜ 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜態 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動態 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）kcal` : "—"}${mEpocDays > 0 ? ` ｜ 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
-        </div>
-
-        <div class="cal-stage" id="cal-stage">
-          ${outHtml}
-          <div class="cal-grid${enterCls}" id="cal-grid-active" style="${enterStyle}">${dowHeaders}${cellsHtml}</div>
-          <div class="cal-swipe-badge" id="cal-swipe-badge"></div>
-        </div>
-
-        <div class="cal-detail${fadeCls}" id="cal-detail">${buildDetailHtml(CAL_SELECTED_DATE)}</div>
+        <div class="cal-side-col${fadeCls}" id="cal-detail">${buildDetailHtml(CAL_SELECTED_DATE)}</div>
       </div>
     `;
 
@@ -1466,34 +1575,50 @@
     const s = DATA.strava;
     const rh = s.ride_highlights;
 
-    const windowsHtml = s.windows.map(w => `
-      <div class="card">
-        <div class="kpi-label">近 ${w.days} 天（${esc(w.range)}）</div>
-        <div class="kpi-val" style="color:var(--strava)">${w.hours}<span class="kpi-unit">小時</span></div>
-        <div class="kpi-foot">${w.count} 次活動 ｜ ${w.km} km ｜ 爬升 ${w.elevation_m.toLocaleString()} m</div>
+    const windowsHtml = s.windows.map((w, idx) => `
+      <div class="card${idx === 1 ? " card-accent" : ""}">
+        <div class="kpi-head">
+          <span class="kpi-ico-chip${idx === 1 ? "" : " tint-strava"}">${ico("bike")}</span>
+          <div class="kpi-label">近 ${w.days} 天</div>
+        </div>
+        <div class="kpi-val">${w.hours}<span class="kpi-unit">小時</span></div>
+        <div class="kpi-foot">${w.count} 次活動 · ${w.km} km · 爬升 ${w.elevation_m.toLocaleString()} m</div>
+        <div class="kpi-foot" style="margin-top:4px;opacity:0.78;font-size:0.72rem">${esc(w.range)}</div>
       </div>`).join("");
 
     const rideCardsHtml = rh ? `
-      <div class="grid-kpi">
+      <div class="grid-4">
         <div class="card">
-          <div class="kpi-label">生涯騎乘總計（整場活動統計）</div>
+          <div class="kpi-head">
+            <span class="kpi-ico-chip tint-strava">${ico("bike")}</span>
+            <div class="kpi-label">生涯騎乘總計</div>
+          </div>
           <div class="kpi-val">${rh.total_km.toLocaleString()}<span class="kpi-unit">km</span></div>
-          <div class="kpi-foot">${rh.total_count} 次 ｜ ${rh.total_hours.toLocaleString()} 小時 ｜ 總爬升 ${rh.total_elevation_m.toLocaleString()} m</div>
+          <div class="kpi-foot">${rh.total_count} 次 · ${rh.total_hours.toLocaleString()} 小時 · 爬升 ${rh.total_elevation_m.toLocaleString()} m</div>
         </div>
         <div class="card">
-          <div class="kpi-label">單次最長距離（整場）</div>
+          <div class="kpi-head">
+            <span class="kpi-ico-chip tint-garmin">${ico("calendar")}</span>
+            <div class="kpi-label">單次最長距離</div>
+          </div>
           <div class="kpi-val" style="color:var(--strava)">${rh.longest_ride.distance_km}<span class="kpi-unit">km</span></div>
           <div class="kpi-foot">${actLink(rh.longest_ride)}${fitLink(rh.longest_ride)}（${esc(rh.longest_ride.date)}，${esc(rh.longest_ride.moving_time)}）</div>
         </div>
         <div class="card">
-          <div class="kpi-label">單次最大爬升（整場）</div>
+          <div class="kpi-head">
+            <span class="kpi-ico-chip tint-amber">▲</span>
+            <div class="kpi-label">單次最大爬升</div>
+          </div>
           <div class="kpi-val" style="color:var(--amber)">${rh.biggest_climb.elevation_gain_m}<span class="kpi-unit">m</span></div>
           <div class="kpi-foot">${actLink(rh.biggest_climb)}${fitLink(rh.biggest_climb)}（${esc(rh.biggest_climb.date)}，${rh.biggest_climb.distance_km} km）</div>
         </div>
         <div class="card">
-          <div class="kpi-label">100 公里級最快整場（95–108 km）</div>
+          <div class="kpi-head">
+            <span class="kpi-ico-chip tint-green">⚡</span>
+            <div class="kpi-label">100K 最快整場</div>
+          </div>
           <div class="kpi-val">${rh.fastest_100k ? esc(rh.fastest_100k.moving_time) : '<span style="color:var(--muted)">尚無資料</span>'}</div>
-          <div class="kpi-foot">${rh.fastest_100k ? `${actLink(rh.fastest_100k)}${fitLink(rh.fastest_100k)}（${esc(rh.fastest_100k.date)}，${rh.fastest_100k.distance_km} km / ${rh.fastest_100k.avg_speed_kmh} km/h）` : "尚無符合距離區間之騎乘"}</div>
+          <div class="kpi-foot">${rh.fastest_100k ? `${actLink(rh.fastest_100k)}${fitLink(rh.fastest_100k)}（${esc(rh.fastest_100k.date)}，${rh.fastest_100k.distance_km} km / ${rh.fastest_100k.avg_speed_kmh} km/h）` : "尚無符合 95–108 km 區間之騎乘"}</div>
         </div>
       </div>` : `<div class="card empty-note">尚無資料</div>`;
 
@@ -1501,16 +1626,17 @@
       <div class="card">
         <div class="kpi-label">${esc(p.label)}（整場成績）</div>
         <div class="kpi-val">${p.best ? esc(p.best.moving_time) : '<span style="color:var(--muted);font-size:1rem">尚無資料</span>'}</div>
-        <div class="kpi-foot">${p.best ? `${actLink(p.best, p.best.date)}${fitLink(p.best)} ｜ ${p.best.distance_km} km ｜ ${esc(p.best.avg_pace_per_km || "")}/km` : "未有該距離區間整場跑步紀錄"}</div>
+        <div class="kpi-foot">${p.best ? `${actLink(p.best, p.best.date)}${fitLink(p.best)} · ${p.best.distance_km} km · ${esc(p.best.avg_pace_per_km || "")}/km` : "未有該距離區間整場跑步紀錄"}</div>
       </div>`).join("");
 
     const share = s.sport_share_90d;
-    const ratioSegments = share.items.map(it =>
-      `<div class="ratio-seg" data-pct="${it.pct}" data-tip="${esc(it.type)}：${it.hours} 小時（${it.pct}% ／ ${it.count} 次）" style="width:${it.pct}%;background:${sportColor(it.type)}"></div>`
-    ).join("");
-    const ratioLegend = share.items.map(it =>
-      `<div class="legend-item"><span class="legend-swatch" style="background:${sportColor(it.type)}"></span><span>${esc(it.type)}：${it.hours} 小時（${it.pct}% / ${it.count} 次）</span></div>`
-    ).join("") || `<span class="empty-note">尚無資料</span>`;
+    const shareTotalHrs = Math.round(share.items.reduce((acc, it) => acc + Number(it.hours || 0), 0) * 10) / 10;
+    const shareDonutItems = share.items.map(it => ({
+      label: it.type,
+      pct: it.pct,
+      color: sportColor(it.type),
+      tip: `${it.type}：${it.hours} 小時（${it.pct}% ／ ${it.count} 次）`,
+    }));
 
     const allActs = getAllStravaActivities();
     const years = [...new Set([CUR_YEAR, ...allActs.map(a => (a.date || "").slice(0, 4)).filter(Boolean)])].sort().reverse();
@@ -1534,57 +1660,66 @@
 
     el.innerHTML = `
       <div id="sub-sp-overview" class="subpanel active">
-        <div class="section-title">近況運動量（Strava）<span class="section-sub">總計已同步 ${s.total_activities} 筆活動（${esc(s.earliest_date)} ~ ${esc(s.latest_date)}）</span></div>
+        <div class="section-title">近況運動量<span class="section-sub">已同步 ${s.total_activities} 筆活動（${esc(s.earliest_date)} ~ ${esc(s.latest_date)}）</span></div>
         <div class="grid-3">${windowsHtml}</div>
-        <div class="section-title">主運動里程碑：騎乘紀錄<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
+        <div class="section-title">騎乘里程碑<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
         ${rideCardsHtml}
       </div>
 
       <div id="sub-sp-trends" class="subpanel">
-        <div class="section-title">近 90 天運動種類時間占比<span class="section-sub">${esc(share.range)}</span></div>
-        <div class="card">
-          <div class="chart-wrap">
-            <div class="ratio-bar">${ratioSegments}</div>
-            <div class="chart-tip">點選或左右拖曳占比條查看各項時數</div>
-          </div>
-          <div class="legend-list">${ratioLegend}</div>
-        </div>
-        <div class="section-title">訓練量趨勢圖<span class="section-sub">近 12 週 / 近 12 個月（單位：小時）＋ Garmin EPOC 週負荷</span></div>
-        <div class="grid-2">
+        <div class="grid-2-asym">
           <div class="card">
-            <div class="kpi-label">每週總運動時數（近 12 週）</div>
+            <div class="chart-head-row">
+              <div class="kpi-label">每週總運動時數（近 12 週）</div>
+              <span class="section-sub">單位：小時</span>
+            </div>
             ${renderBarChart("chart-weekly", s.weekly_12, {
-              valueKey: "hours", labelKey: "label", color: "var(--strava)", unit: "小時",
+              valueKey: "hours", labelKey: "label", color: "#0d9488", unit: "小時",
               tipFormatter: d => `${d.week_start} 週：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
             })}
           </div>
           <div class="card">
-            <div class="kpi-label">每月總運動時數（近 12 個月）</div>
+            <div class="chart-head-row">
+              <div class="kpi-label">近 90 天運動種類占比</div>
+              <span class="section-sub">${esc(share.range)}</span>
+            </div>
+            ${renderDonutBreakdown("donut-sport-90d", shareDonutItems, "近 90 天總計", `${shareTotalHrs}h`, `${share.items.reduce((a, b) => a + b.count, 0)} 次活動`)}
+          </div>
+        </div>
+        <div class="${(DATA.garmin && DATA.garmin.epoc_summary) ? "grid-2" : ""}" style="margin-top:16px">
+          <div class="card">
+            <div class="chart-head-row">
+              <div class="kpi-label">每月總運動時數（近 12 個月）</div>
+              <span class="section-sub">單位：小時</span>
+            </div>
             ${renderBarChart("chart-monthly", s.monthly_12, {
-              valueKey: "hours", labelKey: "label", color: "#fb923c", unit: "小時",
+              valueKey: "hours", labelKey: "label", color: "#ea580c", unit: "小時",
               tipFormatter: d => `${d.month}：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
             })}
           </div>
+          ${(DATA.garmin && DATA.garmin.epoc_summary) ? `
+            <div class="card">
+              <div class="chart-head-row">
+                <div class="kpi-label">Garmin 每週總 EPOC 運動負荷（近 12 週）</div>
+                <span class="section-sub">高負荷 ≥600</span>
+              </div>
+              ${renderBarChart("chart-epoc-12w", DATA.garmin.epoc_weekly_12 || [], {
+                valueKey: "epoc", labelKey: "label",
+                color: d => (d.epoc || 0) >= 600 ? "#e11d48" : (d.epoc || 0) >= 300 ? "#d97706" : "#0284c7",
+                unit: "EPOC",
+                tipFormatter: d => `${d.week_start} 週：EPOC ${d.epoc}（${d.count} 筆 Garmin 活動）`,
+              })}
+            </div>` : ""}
         </div>
-        ${(DATA.garmin && DATA.garmin.epoc_summary) ? `
-          <div class="card" style="margin-top:14px">
-            <div class="kpi-label">Garmin 每週總 EPOC 運動負荷（近 12 週）</div>
-            ${renderBarChart("chart-epoc-12w", DATA.garmin.epoc_weekly_12 || [], {
-              valueKey: "epoc", labelKey: "label",
-              color: d => (d.epoc || 0) >= 600 ? "#f43f5e" : (d.epoc || 0) >= 300 ? "#f59e0b" : "#00b4d8",
-              unit: "EPOC",
-              tipFormatter: d => `${d.week_start} 週：EPOC ${d.epoc}（${d.count} 筆 Garmin 活動）`,
-            })}
-          </div>` : ""}
       </div>
 
       <div id="sub-sp-history" class="subpanel">
-        <div class="section-title">歷史活動清單<span class="section-sub" id="hist-summary"></span></div>
         <div class="card">
-          <div class="ctl-row" style="margin-top:0;margin-bottom:12px">
+          <div class="section-title" style="margin-top:0;margin-bottom:14px">歷史活動清單<span class="section-sub" id="hist-summary"></span></div>
+          <div class="ctl-row" style="margin-top:0;margin-bottom:14px">
             <select class="input-ctl" id="hist-year">${yearOpts}</select>
             <select class="input-ctl" id="hist-month">${monthOpts}</select>
-            <input class="input-ctl" type="search" id="hist-q" value="${esc(HIST_QUERY)}" placeholder="搜尋活動名稱或種類（如 烏來、Ride）..." style="flex:1;min-width:180px" />
+            <input class="input-ctl" type="search" id="hist-q" value="${esc(HIST_QUERY)}" placeholder="搜尋活動名稱或種類（如 烏來、Ride）..." style="flex:1;min-width:180px;border-radius:999px;padding-left:14px" />
             <button class="btn btn-sm" id="hist-cur-month">本月</button>
             <button class="btn btn-sm" id="hist-reset">全部</button>
           </div>
@@ -1593,10 +1728,9 @@
       </div>
 
       <div id="sub-sp-records" class="subpanel">
-        <div class="section-title">各運動種類歷史統計 & 跑步整場最佳成績</div>
         <div class="grid-2">
           <div class="card table-wrap">
-            <div class="kpi-label">各運動項目累計（Strava 全部歷史）</div>
+            <div class="section-title" style="margin-top:0">各運動項目累計<span class="section-sub">Strava 全部歷史</span></div>
             <table>
               <thead><tr><th>種類</th><th class="num">次數</th><th class="num">總時數</th><th class="num">總距離</th><th class="num">總爬升</th><th class="num">單次最長</th></tr></thead>
               <tbody>${sportRecRows}</tbody>
@@ -1609,13 +1743,12 @@
       </div>
 
       <div id="sub-sp-starred" class="subpanel">
-        <div class="section-title">Strava 星號路段表現追蹤<span class="section-sub">以 /segments/starred 清單比對本機 ${s.total_activities || 0} 筆活動路段明細</span></div>
         ${rawStarredSegs.length ? `
-          <div class="grid-kpi" id="starred-kpis"></div>
+          <div class="grid-3" id="starred-kpis"></div>
           <div class="grp-pills-bar" id="starred-group-pills"></div>
 
-          <div class="card" style="margin-top:12px">
-            <div class="ctl-row" style="margin-top:0;margin-bottom:12px;justify-content:space-between">
+          <div class="card" style="margin-top:14px">
+            <div class="ctl-row" style="margin-top:0;margin-bottom:14px;justify-content:space-between">
               <select class="input-ctl" id="starred-select" style="flex:1;min-width:200px"></select>
               <div class="seg-metric-tabs" id="starred-metric-tabs">
                 <button type="button" class="btn btn-sm seg-metric-btn" data-metric="vam">VAM (m/h)</button>
@@ -1800,18 +1933,27 @@
           : null;
         const topVal = topSeg ? ((topSeg.official_pr && topSeg.official_pr.vam) || topSeg.vam_best) : null;
         kpiBox.innerHTML = `
-          <div class="card">
-            <div class="kpi-label">${curGrp ? `<span class="grp-dot" style="background:${esc(curGrp.color)};margin-right:5px"></span>` : ""}${esc(scopeLabel)}</div>
-            <div class="kpi-val" style="color:var(--strava)">${visibleSegs.length}<span class="kpi-unit">條</span></div>
+          <div class="card card-accent">
+            <div class="kpi-head">
+              <span class="kpi-ico-chip">★</span>
+              <div class="kpi-label">${curGrp ? `<span class="grp-dot" style="background:${esc(curGrp.color)};margin-right:5px"></span>` : ""}${esc(scopeLabel)}</div>
+            </div>
+            <div class="kpi-val">${visibleSegs.length}<span class="kpi-unit">條</span></div>
             <div class="kpi-foot">${scopeActive} 條有挑戰紀錄${hiddenCount && !showHidden ? ` · 已隱藏 ${hiddenCount} 條` : ` · 合計 ${allSegs.length} 條`}</div>
           </div>
           <div class="card">
-            <div class="kpi-label">${isGroup ? "群組累計挑戰" : "累計挑戰次數"}</div>
+            <div class="kpi-head">
+              <span class="kpi-ico-chip tint-strava">${ico("bike")}</span>
+              <div class="kpi-label">${isGroup ? "群組累計挑戰" : "累計挑戰次數"}</div>
+            </div>
             <div class="kpi-val">${scopeAtts}<span class="kpi-unit">次</span></div>
             <div class="kpi-foot">合計距離 ${scopeDist} km · 總爬升 ${scopeGain.toLocaleString()} m</div>
           </div>
           <div class="card">
-            <div class="kpi-label">最高爬坡 VAM（星號 PR）</div>
+            <div class="kpi-head">
+              <span class="kpi-ico-chip tint-amber">▲</span>
+              <div class="kpi-label">最高爬坡 VAM（星號 PR）</div>
+            </div>
             <div class="kpi-val" style="color:var(--amber)">${topVal || '<span style="color:var(--muted)">—</span>'}<span class="kpi-unit">${topVal ? "m/h" : ""}</span></div>
             <div class="kpi-foot">${topSeg ? esc(topSeg.display_name) : "尚無爬坡星號路段"}</div>
           </div>`;
@@ -3152,152 +3294,213 @@
       }
     }
 
+    const sleepDonutItems = sl30 ? [
+      { label: "深睡 Deep", pct: Number(pct(sl30.deep_h)), color: "#4f46e5", tip: `深睡：平均 ${sl30.deep_h} hr（${pct(sl30.deep_h)}%）` },
+      { label: "快速動眼 REM", pct: Number(pct(sl30.rem_h)), color: "#ea580c", tip: `REM：平均 ${sl30.rem_h} hr（${pct(sl30.rem_h)}%）` },
+      { label: "淺睡 Light", pct: Number(pct(sl30.light_h)), color: "#0284c7", tip: `淺睡：平均 ${sl30.light_h} hr（${pct(sl30.light_h)}%）` },
+    ] : [];
+    const sleepDeltaBadge = sleepDiff !== null
+      ? `<span class="badge ${Number(sleepDiff) >= 0 ? "badge-green" : "badge-rose"}">${Number(sleepDiff) >= 0 ? "↑ +" : "↓ "}${sleepDiff} hr</span>`
+      : "";
+
     el.innerHTML = `
       <div id="sub-hl-sleep" class="subpanel active">
-        <div class="section-title">睡眠總覽（Garmin）<span class="section-sub">近 30 天（${esc(g.range_30d)}）</span></div>
-        <div class="grid-kpi">
-          <div class="card">
-            <div class="kpi-label">近 30 天平均睡眠</div>
-            <div class="kpi-val" style="color:var(--indigo)">${sl30 ? fmtVal(sl30.avg_hours, "hr") : fmtVal(null)}</div>
-            <div class="kpi-foot">${sl30 ? `共 ${sl30.nights} 晚 ｜ 平均分數 ${sl30.avg_score ?? "尚無"}` : "尚無資料"}</div>
+        <div class="grid-4">
+          <div class="card card-accent">
+            <div class="kpi-head">
+              <span class="kpi-ico-chip">${ico("moon")}</span>
+              <div class="kpi-label">近 30 天平均睡眠</div>
+            </div>
+            <div class="kpi-val">${sl30 ? fmtVal(sl30.avg_hours, "hr") : fmtVal(null)}</div>
+            <div class="kpi-foot">${sl30 ? `共 ${sl30.nights} 晚 · 平均分數 ${sl30.avg_score ?? "尚無"}` : "尚無資料"}</div>
           </div>
           <div class="card">
-            <div class="kpi-label">本月 vs 上月睡眠（${esc(thisM.month)} vs ${esc(prevM.month)}）</div>
+            <div class="kpi-head">
+              <span class="kpi-ico-chip tint-indigo">${ico("calendar")}</span>
+              <div class="kpi-label">本月 vs 上月睡眠</div>
+            </div>
             <div class="kpi-val">${thisM.stats ? fmtVal(thisM.stats.avg_hours, "hr") : fmtVal(null)}</div>
-            <div class="kpi-foot">${prevM.stats ? `上月 ${prevM.stats.avg_hours} hr（${sleepDiff >= 0 ? "+" : ""}${sleepDiff} hr）｜ 分數 ${thisM.stats?.avg_score ?? "—"} vs ${prevM.stats.avg_score ?? "—"}` : "上月尚無資料"}</div>
+            <div class="kpi-foot">${sleepDeltaBadge} ${prevM.stats ? `上月 ${prevM.stats.avg_hours} hr` : "上月尚無資料"}</div>
           </div>
           <div class="card">
-            <div class="kpi-label">近 30 天 HRV / 靜止心率</div>
+            <div class="kpi-head">
+              <span class="kpi-ico-chip tint-green">${ico("heart-pulse")}</span>
+              <div class="kpi-label">近 30 天 HRV</div>
+            </div>
             <div class="kpi-val" style="color:var(--green)">${fmtVal(rec.avg_hrv, "ms")}</div>
-            <div class="kpi-foot">最新 HRV ${rec.latest_hrv ?? "—"} ms ${rec.latest_hrv_status ? `(${esc(rec.latest_hrv_status)})` : ""} ｜ 靜止心率 ${rec.avg_resting_hr ?? "—"} bpm</div>
+            <div class="kpi-foot">最新 ${rec.latest_hrv ?? "—"} ms${rec.latest_hrv_status ? ` (${esc(rec.latest_hrv_status)})` : ""} · 靜心 ${rec.avg_resting_hr ?? "—"} bpm</div>
           </div>
           <div class="card">
-            <div class="kpi-label">近 30 天平均壓力 / 步數</div>
-            <div class="kpi-val" style="color:var(--garmin)">${rec.avg_steps !== null ? rec.avg_steps.toLocaleString() : '<span style="color:var(--muted)">尚無資料</span>'}<span class="kpi-unit">${rec.avg_steps !== null ? "步/日" : ""}</span></div>
-            <div class="kpi-foot">平均壓力分數：${rec.avg_stress ?? "尚無資料"}</div>
+            <div class="kpi-head">
+              <span class="kpi-ico-chip tint-garmin">✦</span>
+              <div class="kpi-label">日均步數與壓力</div>
+            </div>
+            <div class="kpi-val">${rec.avg_steps !== null ? rec.avg_steps.toLocaleString() : '<span style="color:var(--muted)">尚無資料</span>'}<span class="kpi-unit">${rec.avg_steps !== null ? "步" : ""}</span></div>
+            <div class="kpi-foot">近 30 天平均壓力：${rec.avg_stress ?? "尚無資料"}</div>
           </div>
         </div>
-        <div class="section-title">睡眠趨勢與階段組成<span class="section-sub">近 30 天逐晚時數與睡眠分數</span></div>
-        <div class="grid-2">
+
+        <div class="grid-2-asym" style="margin-top:16px">
           <div class="card">
-            <div class="kpi-label">每晚睡眠時數（小時）</div>
+            <div class="chart-head-row">
+              <div class="kpi-label">每晚睡眠時數（近 30 天）</div>
+              <span class="section-sub">${esc(g.range_30d)}</span>
+            </div>
             ${renderBarChart("chart-sleep-h", g.days_30, {
               valueKey: "sleep_h", labelKey: "label",
-              color: d => (d.sleep_h || 0) >= 7 ? "#34d399" : (d.sleep_h || 0) >= 6 ? "#818cf8" : "#f59e0b",
+              color: d => (d.sleep_h || 0) >= 7 ? "#0d9488" : (d.sleep_h || 0) >= 6 ? "#4f46e5" : "#d97706",
               unit: "小時",
               tipFormatter: d => `${d.date}：${d.sleep_h ?? "無"} 小時（分數 ${d.sleep_score ?? "無"}）`,
             })}
           </div>
           <div class="card">
-            <div class="kpi-label">睡眠分數與階段平均組成</div>
-            ${renderLineChart("chart-sleep-score", g.days_30, [{ key: "sleep_score", label: "分數", color: "#38bdf8" }], "分")}
-            ${sl30 ? `
-              <div class="chart-wrap" style="margin-top:14px">
-                <div class="ratio-bar">
-                  <div class="ratio-seg" data-pct="${pct(sl30.deep_h)}" data-tip="深睡：平均 ${sl30.deep_h} hr（${pct(sl30.deep_h)}%）" style="width:${pct(sl30.deep_h)}%;background:#6366f1"></div>
-                  <div class="ratio-seg" data-pct="${pct(sl30.rem_h)}" data-tip="REM：平均 ${sl30.rem_h} hr（${pct(sl30.rem_h)}%）" style="width:${pct(sl30.rem_h)}%;background:#ec4899"></div>
-                  <div class="ratio-seg" data-pct="${pct(sl30.light_h)}" data-tip="淺睡：平均 ${sl30.light_h} hr（${pct(sl30.light_h)}%）" style="width:${pct(sl30.light_h)}%;background:#38bdf8"></div>
-                </div>
-                <div class="chart-tip">點選或左右拖曳睡眠階段條查看平均組成</div>
-              </div>
-              <div class="legend-list">
-                <div class="legend-item"><span class="legend-swatch" style="background:#6366f1"></span>深睡 ${sl30.deep_h} hr (${pct(sl30.deep_h)}%)</div>
-                <div class="legend-item"><span class="legend-swatch" style="background:#ec4899"></span>REM ${sl30.rem_h} hr (${pct(sl30.rem_h)}%)</div>
-                <div class="legend-item"><span class="legend-swatch" style="background:#38bdf8"></span>淺睡 ${sl30.light_h} hr (${pct(sl30.light_h)}%)</div>
-              </div>` : `<div class="empty-note">尚無資料</div>`}
+            <div class="chart-head-row">
+              <div class="kpi-label">睡眠階段平均組成</div>
+              <span class="section-sub">近 30 天</span>
+            </div>
+            ${sl30 ? renderDonutBreakdown("donut-sleep-stages", sleepDonutItems, "平均睡眠", `${sl30.avg_hours}h`, `分數 ${sl30.avg_score ?? "—"}`) : `<div class="empty-note">尚無資料</div>`}
           </div>
+        </div>
+
+        <div class="card" style="margin-top:16px">
+          <div class="chart-head-row">
+            <div class="kpi-label">睡眠分數趨勢（近 30 天）</div>
+            <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#0284c7"></span>睡眠分數</span></div>
+          </div>
+          ${renderLineChart("chart-sleep-score", g.days_30, [{ key: "sleep_score", label: "分數", color: "#0284c7" }], "分")}
         </div>
       </div>
 
       <div id="sub-hl-recovery" class="subpanel">
         ${g.epoc_summary ? `
-          <div class="section-title">Garmin 運動負荷（EPOC）總覽<span class="section-sub">依已同步 ${g.epoc_summary.total_activities} 筆 Garmin 活動計算</span></div>
           <div class="grid-3">
-            <div class="card">
-              <div class="kpi-label">近 7 天 EPOC 總負荷</div>
-              <div class="kpi-val" style="color:var(--garmin)">${g.epoc_summary.load_7d}</div>
-              <div class="kpi-foot">28 天總計 ${g.epoc_summary.load_28d} ｜ 週均 ${g.epoc_summary.weekly_avg_28d}</div>
+            <div class="card card-accent">
+              <div class="kpi-head">
+                <span class="kpi-ico-chip">${ico("heart-pulse")}</span>
+                <div class="kpi-label">近 7 天 EPOC 總負荷</div>
+              </div>
+              <div class="kpi-val">${g.epoc_summary.load_7d}</div>
+              <div class="kpi-foot">28 天總計 ${g.epoc_summary.load_28d} · 週均 ${g.epoc_summary.weekly_avg_28d}</div>
             </div>
             <div class="card">
-              <div class="kpi-label">急慢性負荷比（ACWR）</div>
+              <div class="kpi-head">
+                <span class="kpi-ico-chip tint-green">⚖</span>
+                <div class="kpi-label">急慢性負荷比（ACWR）</div>
+              </div>
               <div class="kpi-val" style="color:${g.epoc_summary.acwr !== null ? (g.epoc_summary.acwr > 1.5 ? "var(--rose)" : g.epoc_summary.acwr >= 0.8 ? "var(--green)" : "var(--amber)") : "var(--muted)"}">${g.epoc_summary.acwr ?? "—"}</div>
               <div class="kpi-foot">建議甜區 0.80–1.30（7日負荷 ÷ 28日週均）</div>
             </div>
             <div class="card">
-              <div class="kpi-label">最新單日 EPOC 負荷</div>
+              <div class="kpi-head">
+                <span class="kpi-ico-chip tint-amber">⚡</span>
+                <div class="kpi-label">最新單日 EPOC 負荷</div>
+              </div>
               <div class="kpi-val" style="color:var(--amber)">${g.epoc_summary.latest_epoc ?? "—"}</div>
-              <div class="kpi-foot">${esc(g.epoc_summary.latest_date || "—")}${g.epoc_summary.latest_te_lbl ? ` ｜ ${esc(fmtTeLabel(g.epoc_summary.latest_te_lbl))}` : ""}</div>
+              <div class="kpi-foot">${esc(g.epoc_summary.latest_date || "—")}${g.epoc_summary.latest_te_lbl ? ` · ${esc(fmtTeLabel(g.epoc_summary.latest_te_lbl))}` : ""}</div>
             </div>
           </div>
-          <div class="grid-2" style="margin-top:14px">
+          <div class="grid-2" style="margin-top:16px">
             <div class="card">
-              <div class="kpi-label">每日運動負荷 EPOC（近 30 天）</div>
+              <div class="chart-head-row">
+                <div class="kpi-label">每日運動負荷 EPOC（近 30 天）</div>
+              </div>
               ${renderBarChart("chart-epoc-30d", g.days_30, {
                 valueKey: "epoc", labelKey: "label",
-                color: d => (d.epoc || 0) >= 200 ? "#f43f5e" : (d.epoc || 0) >= 100 ? "#f59e0b" : "#00b4d8",
+                color: d => (d.epoc || 0) >= 200 ? "#e11d48" : (d.epoc || 0) >= 100 ? "#d97706" : "#0284c7",
                 unit: "EPOC",
                 tipFormatter: d => `${d.date}：EPOC ${d.epoc ?? 0}（近7日累積 ${d.epoc_7d ?? 0}）`,
               })}
             </div>
             <div class="card">
-              <div class="kpi-label">7 日滾動累積負荷 EPOC（近 30 天）</div>
-              ${renderLineChart("chart-epoc-7d", g.days_30, [{ key: "epoc_7d", label: "7日負荷", color: "#a855f7" }], "EPOC")}
+              <div class="chart-head-row">
+                <div class="kpi-label">7 日滾動累積負荷 EPOC</div>
+                <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#7c3aed"></span>7日負荷</span></div>
+              </div>
+              ${renderLineChart("chart-epoc-7d", g.days_30, [{ key: "epoc_7d", label: "7日負荷", color: "#7c3aed" }], "EPOC")}
             </div>
           </div>
         ` : ""}
-        <div class="section-title">恢復指標與壓力趨勢（近 30 天）</div>
-        <div class="grid-2">
+        <div class="grid-2" style="margin-top:16px">
           <div class="card">
-            <div class="kpi-label">夜間平均 HRV（ms）與靜止心率（bpm）</div>
+            <div class="chart-head-row">
+              <div class="kpi-label">夜間平均 HRV 與靜止心率</div>
+              <div class="chart-series-legend">
+                <span><span class="cat-bar-dot" style="background:#059669"></span>HRV (ms)</span>
+                <span><span class="cat-bar-dot" style="background:#e11d48"></span>靜止心率</span>
+              </div>
+            </div>
             ${renderLineChart("chart-hrv", g.days_30, [
-              { key: "hrv", label: "HRV", color: "#10b981" },
-              { key: "resting_hr", label: "靜止心率", color: "#f43f5e" },
+              { key: "hrv", label: "HRV", color: "#059669" },
+              { key: "resting_hr", label: "靜止心率", color: "#e11d48" },
             ], "")}
           </div>
           <div class="card">
-            <div class="kpi-label">Body Battery 每日最高／最低（0–100）</div>
+            <div class="chart-head-row">
+              <div class="kpi-label">Body Battery 每日最高／最低</div>
+              <div class="chart-series-legend">
+                <span><span class="cat-bar-dot" style="background:#0284c7"></span>最高</span>
+                <span><span class="cat-bar-dot" style="background:#d97706"></span>最低</span>
+              </div>
+            </div>
             ${renderLineChart("chart-bb", g.days_30, [
-              { key: "bb_high", label: "最高", color: "#38bdf8" },
-              { key: "bb_low", label: "最低", color: "#f59e0b" },
+              { key: "bb_high", label: "最高", color: "#0284c7" },
+              { key: "bb_low", label: "最低", color: "#d97706" },
             ], "")}
           </div>
         </div>
-        <div class="card" style="margin-top:14px">
-          <div class="kpi-label">每日壓力分數趨勢（近 30 天）</div>
-          ${renderLineChart("chart-stress", g.days_30, [{ key: "stress", label: "壓力", color: "#f59e0b" }], "分")}
+        <div class="card" style="margin-top:16px">
+          <div class="chart-head-row">
+            <div class="kpi-label">每日壓力分數趨勢（近 30 天）</div>
+            <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#ea580c"></span>平均壓力</span></div>
+          </div>
+          ${renderLineChart("chart-stress", g.days_30, [{ key: "stress", label: "壓力", color: "#ea580c" }], "分")}
         </div>
       </div>
 
       <div id="sub-hl-body" class="subpanel">
-        <div class="section-title">體重、VO2 Max 與體能年齡</div>
         <div class="grid-3">
           <div class="card">
-            <div class="kpi-label">體重與體脂（最新量測）</div>
+            <div class="kpi-head">
+              <span class="kpi-ico-chip tint-indigo">⚖</span>
+              <div class="kpi-label">體重與體脂（最新）</div>
+            </div>
             <div class="kpi-val">${weightLatest ? fmtVal(weightLatest.kg, "kg") : fmtVal(null)}</div>
-            <div class="kpi-foot">${weightLatest ? `${esc(weightLatest.date)} ｜ BMI ${weightLatest.bmi ?? "—"} ｜ 體脂 ${weightLatest.body_fat_pct ?? "—"}%（共 ${g.weight.length} 筆）` : "尚無資料"}</div>
+            <div class="kpi-foot">${weightLatest ? `${esc(weightLatest.date)} · BMI ${weightLatest.bmi ?? "—"} · 體脂 ${weightLatest.body_fat_pct ?? "—"}%` : "尚無資料"}</div>
+          </div>
+          <div class="card card-accent">
+            <div class="kpi-head">
+              <span class="kpi-ico-chip">${ico("heart-pulse")}</span>
+              <div class="kpi-label">VO2 Max 最大攝氧量</div>
+            </div>
+            <div class="kpi-val">${vo2Latest ? fmtVal(vo2Latest.value, "") : fmtVal(null)}</div>
+            <div class="kpi-foot">${vo2Latest ? `${esc(vo2Latest.date)} · ${esc(vo2Latest.sport)}（共 ${g.vo2_max.length} 筆）` : "尚無資料"}</div>
           </div>
           <div class="card">
-            <div class="kpi-label">VO2 Max（最大攝氧量）</div>
-            <div class="kpi-val" style="color:var(--garmin)">${vo2Latest ? fmtVal(vo2Latest.value, "") : fmtVal(null)}</div>
-            <div class="kpi-foot">${vo2Latest ? `${esc(vo2Latest.date)} ｜ 運動類型：${esc(vo2Latest.sport)}（共 ${g.vo2_max.length} 筆）` : "尚無資料"}</div>
-          </div>
-          <div class="card">
-            <div class="kpi-label">Garmin 體能年齡</div>
+            <div class="kpi-head">
+              <span class="kpi-ico-chip tint-green">✦</span>
+              <div class="kpi-label">Garmin 體能年齡</div>
+            </div>
             <div class="kpi-val" style="color:var(--green)">${fa && fa.fitness_age !== null ? fmtVal(fa.fitness_age, "歲") : fmtVal(null)}</div>
-            <div class="kpi-foot">${fa ? `實際年齡 ${fa.chronological_age ?? "—"} 歲 ｜ 可達成目標 ${fa.achievable_age ?? "—"} 歲` : "尚無資料"}</div>
+            <div class="kpi-foot">${fa ? `實際年齡 ${fa.chronological_age ?? "—"} 歲 · 目標 ${fa.achievable_age ?? "—"} 歲` : "尚無資料"}</div>
           </div>
         </div>
-        <div class="grid-2" style="margin-top:14px">
+        <div class="grid-2" style="margin-top:16px">
           <div class="card">
-            <div class="kpi-label">VO2 Max（最大攝氧量）歷史趨勢${esc(vo2SubMeta)}</div>
+            <div class="chart-head-row">
+              <div class="kpi-label">VO2 Max 歷史趨勢</div>
+              <span class="section-sub">${esc(vo2SubMeta)}</span>
+            </div>
             ${vo2ChartHtml}
             ${vo2List.length ? `<div class="vo2-match" id="vo2-strava-match"></div>` : ""}
           </div>
           <div class="card">
-            <div class="kpi-label">每日步數趨勢（近 30 天）</div>
+            <div class="chart-head-row">
+              <div class="kpi-label">每日步數趨勢（近 30 天）</div>
+              <span class="section-sub">達標綠 · 一般藍</span>
+            </div>
             ${renderBarChart("chart-steps", g.days_30, {
               valueKey: "steps", labelKey: "label",
-              color: d => (d.steps || 0) >= (d.step_goal || 8000) ? "#10b981" : "#00b4d8",
+              color: d => (d.steps || 0) >= (d.step_goal || 8000) ? "#0d9488" : "#0284c7",
               unit: "步",
               tipFormatter: d => `${d.date}：${(d.steps ?? 0).toLocaleString()} 步（目標 ${(d.step_goal ?? 0).toLocaleString()}）`,
             })}
@@ -3510,7 +3713,13 @@
 
     let statusBadge = allComplete
       ? `<span class="badge badge-green">本機資料完整</span>`
-      : `<span class="badge badge-amber">尚缺 ${sc.details_missing ?? 0} 筆 Strava 詳情</span>`;
+      : (sc.details_missing > 0
+        ? `<span class="badge badge-amber">尚缺 ${sc.details_missing} 筆 Strava 詳情</span>`
+        : ((gc.daily_details_missing || 0) > 0
+          ? `<span class="badge badge-amber">尚缺 ${gc.daily_details_missing} 筆 Garmin 逐日明細</span>`
+          : ((gc.total_error_chunks || 0) > 0
+            ? `<span class="badge badge-rose">Garmin 錯誤區塊 ${gc.total_error_chunks} 個</span>`
+            : `<span class="badge badge-green">Strava 詳情已齊全</span>`)));
     if (as.state === "running") {
       statusBadge = `<span class="badge badge-strava">同步中</span>`;
     } else if (as.state === "waiting_window") {
@@ -3544,38 +3753,72 @@
     const combinedLog = [SYNC_LOG, logLines].filter(Boolean).join("\n");
 
     el.innerHTML = `
-      <div class="section-title">資料完整度<span class="section-sub">更新時間：${esc(comp.checked_at || DATA.generated_at)}</span></div>
+      <div class="grid-4" style="margin-bottom:16px">
+        <div class="card card-accent">
+          <div class="kpi-head">
+            <span class="kpi-ico-chip">${ico("database")}</span>
+            <div class="kpi-label">Strava 詳情覆蓋</div>
+          </div>
+          <div class="kpi-val">${sc.details_pct ?? 0}<span class="kpi-unit">%</span></div>
+          <div class="kpi-foot">${sc.details_cached ?? 0} / ${sc.cached_activities ?? 0} 筆已快取</div>
+        </div>
+        <div class="card">
+          <div class="kpi-head">
+            <span class="kpi-ico-chip tint-strava">⚡</span>
+            <div class="kpi-label">Strava 15分額度</div>
+          </div>
+          <div class="kpi-val">${rl.read_15m_remaining ?? "—"}<span class="kpi-unit">/ ${rl.read_15m_limit ?? 100}</span></div>
+          <div class="kpi-foot">今日剩餘 ${rl.read_day_remaining ?? "—"} / ${rl.read_day_limit ?? 1000}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-head">
+            <span class="kpi-ico-chip tint-garmin">${ico("heart-pulse")}</span>
+            <div class="kpi-label">Garmin 快取檔案</div>
+          </div>
+          <div class="kpi-val">${gc.total_chunk_files ?? 0}<span class="kpi-unit">檔</span></div>
+          <div class="kpi-foot">${gc.earliest_date || "—"} ~ ${gc.latest_date || "—"}</div>
+        </div>
+        <div class="card">
+          <div class="kpi-head">
+            <span class="kpi-ico-chip ${(gc.total_error_chunks || 0) > 0 ? "tint-amber" : "tint-green"}">✓</span>
+            <div class="kpi-label">錯誤與狀態</div>
+          </div>
+          <div class="kpi-val" style="color:${(gc.total_error_chunks || 0) > 0 ? "var(--rose)" : "var(--green)"}">${gc.total_error_chunks ?? 0}<span class="kpi-unit">錯誤</span></div>
+          <div class="kpi-foot">${SERVER_LIVE ? "本機互動模式連線中" : "靜態檢視模式"}</div>
+        </div>
+      </div>
+
       <div class="card">
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
           <div>
-            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
               <span class="badge ${SERVER_LIVE ? "badge-green" : "badge-amber"}">${SERVER_LIVE ? "互動模式" : "靜態檢視"}</span>
               ${statusBadge}
+              <span class="section-sub">檢查於 ${esc(comp.checked_at || DATA.generated_at)}</span>
             </div>
-            <div class="kpi-foot">
-              Strava：<strong>${sc.details_cached ?? 0}/${sc.cached_activities ?? 0}</strong> 詳情（${sc.details_pct ?? 0}%）· 額度 15分 <strong>${rl.read_15m_remaining ?? "—"}/${rl.read_15m_limit ?? 100}</strong> · 今日 <strong>${rl.read_day_remaining ?? "—"}/${rl.read_day_limit ?? 1000}</strong><br>
-              Garmin：<strong>${gc.earliest_date || "—"} ~ ${gc.latest_date || "—"}</strong>（${gc.total_chunk_files ?? 0} 檔 · ${gc.total_error_chunks ?? 0} 錯誤）
+            <div class="kpi-foot" style="margin-top:4px">
+              Strava 詳情快取 <strong>${sc.details_cached ?? 0}/${sc.cached_activities ?? 0}</strong>（尚缺 ${sc.details_missing ?? 0} 筆）
             </div>
           </div>
           <div style="min-width:96px;min-height:38px;display:flex;justify-content:flex-end;align-items:center">
             ${SERVER_LIVE ? (as.active
-              ? `<button class="btn" id="btn-auto-stop" style="border-color:rgba(244,63,94,0.5);color:#fb7185">${ico("pause")} 暫停</button>`
+              ? `<button class="btn" id="btn-auto-stop" style="border-color:rgba(225,29,72,0.45);color:var(--rose)">${ico("pause")} 暫停</button>`
               : `<button class="btn btn-indigo" id="btn-smart-sync" ${disabledAttr}>${ico("refresh-cw")} 同步</button>`) : ""}
           </div>
         </div>
-        <div class="prog-track" style="margin-top:10px"><div class="prog-fill" style="width:${sc.details_pct ?? 0}%;background:${sc.details_pct === 100 ? "var(--green)" : "var(--strava)"}"></div></div>
+        <div class="prog-track"><div class="prog-fill" style="width:${sc.details_pct ?? 0}%;background:${sc.details_pct === 100 ? "var(--teal)" : "var(--strava)"}"></div></div>
         ${combinedLog ? `<div class="sync-log">${esc(combinedLog)}</div>` : ""}
 
-        <details style="margin-top:10px">
-          <summary style="cursor:pointer;font-weight:600;font-size:0.82rem;color:var(--muted)">展開完整度明細（Garmin ${gCats.length} 類 / Strava 尚缺清單）</summary>
-          <div style="margin-top:10px">
+        <details style="margin-top:14px">
+          <summary style="cursor:pointer;font-weight:600;font-size:0.84rem;color:var(--text)"><span>展開完整度明細（Garmin ${gCats.length} 類 / Strava 尚缺清單）</span><span style="color:var(--muted);font-size:0.76rem">點擊展開 ▾</span></summary>
+          <div style="margin-top:12px">
             <div class="table-wrap">
               <table>
                 <thead><tr><th>類別</th><th class="num">有紀錄天數</th><th class="num">近30天</th><th>最新日期</th><th class="num">錯誤</th></tr></thead>
                 <tbody>${garminRows}</tbody>
               </table>
             </div>
-            <div class="kpi-label" style="margin-top:12px">尚缺 Strava detail.json 預覽（前 ${missingPreview.length} 筆，共缺 ${sc.details_missing ?? 0} 筆）</div>
+            <div class="kpi-label" style="margin-top:14px">尚缺 Strava detail.json 預覽（前 ${missingPreview.length} 筆，共缺 ${sc.details_missing ?? 0} 筆）</div>
             ${missingListHtml}
           </div>
         </details>

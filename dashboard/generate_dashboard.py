@@ -758,11 +758,11 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
     }
 
 
-PAGES: list[tuple[str, str, str, str]] = [
-    ("index.html", "calendar", "訓練日曆", "page-calendar"),
-    ("sport.html", "sport", "運動統計", "page-sport"),
-    ("health.html", "health", "健康趨勢", "page-health"),
-    ("sync.html", "sync", "資料完整度", "page-sync"),
+PAGES: list[tuple[str, str, str, str, str]] = [
+    ("index.html", "calendar", "訓練日曆", "page-calendar", "Garmin 健康指標與 Strava 運動紀錄整合於同一張日曆"),
+    ("sport.html", "sport", "運動統計", "page-sport", "追蹤運動里程碑、訓練趨勢、活動清單與星號路段表現"),
+    ("health.html", "health", "健康趨勢", "page-health", "掌握睡眠品質、恢復壓力指標、EPOC 負荷與身體組成"),
+    ("sync.html", "sync", "資料完整度", "page-sync", "檢視 Garmin 與 Strava 本機快取覆蓋狀態並執行智慧同步"),
 ]
 
 PAGE_SUBTABS: dict[str, list[tuple[str, str]]] = {
@@ -781,7 +781,7 @@ PAGE_SUBTABS: dict[str, list[tuple[str, str]]] = {
 }
 
 PAGE_TEMPLATE = """<!DOCTYPE html>
-<html lang="zh-Hant" data-theme="dark">
+<html lang="zh-Hant" data-theme="light">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-visual">
@@ -793,28 +793,51 @@ try{{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.
 <link rel="stylesheet" href="assets/styles.css">{extra_head}
 </head>
 <body data-page="{page_key}">
+<div class="ambient-bg" aria-hidden="true"></div>
 <div class="app-shell" id="app-shell" tabindex="-1">
   <div class="wrap">
     <header class="header">
       <div class="header-inner">
         <div class="brand">
-          <h1><span class="dot-strava"></span><span class="dot-garmin"></span> Garmin 健康 ＋ Strava 運動</h1>
+          <div class="brand-avatar" aria-hidden="true"><span class="dot-strava"></span><span class="dot-garmin"></span></div>
+          <h1>Garmin × Strava</h1>
+        </div>
+        <div class="header-status">
+          <span class="status-orb" aria-hidden="true"></span>
           <div class="meta-line" id="meta-line"></div>
         </div>
         <div class="header-controls">
           <button class="nav-pill nav-sync-btn" id="hdr-sync-btn" type="button"><img src="icons/refresh-cw.svg" alt="" class="ico"><span>同步</span></button>
-          <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色主題" aria-label="切換主題"><img src="icons/sun.svg" alt="" class="ico"></button>
+          <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色主題" aria-label="切換主題"><img src="icons/moon.svg" alt="" class="ico"></button>
         </div>
       </div>
     </header>
 
-    <main id="{root_id}"></main>
+    <div class="spatial-frame">
+      <aside class="side-rail" aria-label="側邊主導覽">
+        <a class="rail-item{active_calendar}" data-nav="calendar" href="index.html" aria-label="訓練日曆"><img src="icons/calendar.svg" alt="" class="ico"><span class="rail-tip">訓練日曆</span></a>
+        <a class="rail-item{active_sport}" data-nav="sport" href="sport.html" aria-label="運動統計"><img src="icons/bike.svg" alt="" class="ico"><span class="rail-tip">運動統計</span></a>
+        <a class="rail-item{active_health}" data-nav="health" href="health.html" aria-label="健康趨勢"><img src="icons/heart-pulse.svg" alt="" class="ico"><span class="rail-tip">健康趨勢</span></a>
+        <a class="rail-item{active_sync}" data-nav="sync" href="sync.html" aria-label="資料完整度"><img src="icons/database.svg" alt="" class="ico"><span class="rail-tip">資料完整度</span></a>
+      </aside>
+
+      <div class="glass-stage">
+        <div class="page-head">
+          <div class="page-head-copy">
+            <h2 class="page-title">{page_title}</h2>
+            <p class="page-subtitle">{page_subtitle}</p>
+          </div>
+          <div class="subtabs page-subtabs" id="bottom-subtabs" role="tablist" aria-label="子分頁">{subtabs_html}</div>
+        </div>
+
+        <main id="{root_id}"></main>
+      </div>
+    </div>
   </div>
 </div>
 
 <nav class="bottom-nav" aria-label="主要分頁">
   <div class="bottom-dock">
-    <div class="subtabs bottom-subtabs" id="bottom-subtabs" role="tablist" aria-label="子分頁">{subtabs_html}</div>
     <div class="bottom-nav-inner">
       <a class="bottom-nav-item{active_calendar}" data-nav="calendar" href="index.html"><img src="icons/calendar.svg" alt="" class="ico"><span>訓練日曆</span></a>
       <a class="bottom-nav-item{active_sport}" data-nav="sport" href="sport.html"><img src="icons/bike.svg" alt="" class="ico"><span>運動統計</span></a>
@@ -879,7 +902,7 @@ def generate_dashboard_bundle(
         encoding="utf-8",
     )
 
-    for filename, page_key, title, root_id in PAGES:
+    for filename, page_key, title, root_id, subtitle in PAGES:
         subtabs = PAGE_SUBTABS.get(page_key, [])
         subtabs_html = "".join(
             f'<button class="subtab-btn{" active" if i == 0 else ""}" data-sub="{sid}">{slabel}</button>'
@@ -894,6 +917,7 @@ def generate_dashboard_bundle(
         page_path.write_text(
             PAGE_TEMPLATE.format(
                 page_title=title,
+                page_subtitle=subtitle,
                 page_key=page_key,
                 root_id=root_id,
                 subtabs_html=subtabs_html,
