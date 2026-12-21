@@ -4,6 +4,7 @@ from __future__ import annotations
 import os
 import re
 import statistics
+import tempfile
 import time
 from datetime import date, timedelta
 from pathlib import Path
@@ -80,7 +81,12 @@ def get_garmin_client() -> GarminPersonalApiClient:
                 "「設定 -> 個人 API 金鑰」建立一把金鑰（建議選一年期，"
                 "金鑰只顯示一次），再把金鑰填進 MCP 設定檔的 env 或 .env 裡。"
             )
-        token = PersonalApiAuthenticator(timeout=60).obtain_token(key)
+        auth_kwargs: dict[str, Any] = {"timeout": 60}
+        if os.environ.get("FITNESS_DATA_DIR") or os.environ.get("GARMIN_DATA_DIR"):
+            auth_kwargs["bearer_token_cache_file"] = get_data_dir() / "garmin" / ".token_cache.json"
+        elif os.environ.get("VERCEL") or not os.access(Path.home(), os.W_OK):
+            auth_kwargs["bearer_token_cache_file"] = Path(tempfile.gettempdir()) / "garmin-personal-api" / "bearer_token.json"
+        token = PersonalApiAuthenticator(**auth_kwargs).obtain_token(key)
         _client = GarminPersonalApiClient(token.access_token, timeout=90)
     return _client
 

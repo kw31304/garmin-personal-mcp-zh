@@ -40,6 +40,8 @@ from generate_dashboard import build_dashboard_payload
 from starred_prefs import save_starred_prefs
 
 load_dotenv()
+if blob_configured():
+    os.environ["FITNESS_DATA_DIR"] = "/tmp/gs-data"
 
 _COOKIE_NAME = "gs_session"
 _SESSION_TTL_SEC = 30 * 86400

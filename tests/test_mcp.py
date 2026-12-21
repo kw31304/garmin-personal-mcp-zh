@@ -952,6 +952,24 @@ class VercelCloudTests(unittest.TestCase):
                     self.assertTrue(r_cron.json()["ok"])
                     mock_cron_sync.assert_called_once_with(reason="schedule")
 
+    def test_garmin_client_uses_writable_token_cache_in_cloud(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            garmin_client._client = None
+            mock_auth_inst = MagicMock()
+            mock_auth_inst.obtain_token.return_value = MagicMock(access_token="tok")
+            with patch.dict(
+                os.environ,
+                {"GARMIN_PERSONAL_API_KEY": "k123", "FITNESS_DATA_DIR": str(data_dir), "VERCEL": "1"},
+                clear=False,
+            ), patch.object(
+                garmin_client, "PersonalApiAuthenticator", return_value=mock_auth_inst
+            ) as mock_auth_cls, patch.object(garmin_client, "GarminPersonalApiClient"):
+                garmin_client.get_garmin_client()
+                kwargs = mock_auth_cls.call_args.kwargs
+                self.assertEqual(kwargs["bearer_token_cache_file"], data_dir / "garmin" / ".token_cache.json")
+            garmin_client._client = None
+
 
 if __name__ == "__main__":
     unittest.main()
