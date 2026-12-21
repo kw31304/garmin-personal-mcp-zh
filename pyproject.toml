@@ -8,10 +8,13 @@ version = "0.2.0"
 description = "整合 Garmin Personal API（健康數據）與 Strava API（運動紀錄）的繁體中文 MCP Server"
 readme = "README.md"
 license = { text = "MIT" }
-requires-python = ">=3.10"
+requires-python = ">=3.12"
 dependencies = [
     "garmin-connect-personal-api-python>=1.1.0",
     "requests>=2.31",
+    "fastapi>=0.115.0",
+    "python-multipart>=0.0.12",
+    "vercel-blob>=0.6.0",
 ]
 
 [project.scripts]

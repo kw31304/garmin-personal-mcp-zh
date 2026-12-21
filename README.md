@@ -50,7 +50,7 @@
 
 ## 第二步：安裝與環境設定
 
-需要 Python 3.10 以上（會自動安裝 `garmin-connect-personal-api-python` 與 `requests`）：
+需要 Python 3.12 以上（會自動安裝 `garmin-connect-personal-api-python`、`requests`、`fastapi` 與 `vercel-blob`）：
 
 ```bash
 git clone https://github.com/kw31304/garmin-personal-mcp-zh.git
