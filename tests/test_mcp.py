@@ -677,6 +677,10 @@ class SyncEfficiencyTests(unittest.TestCase):
             self.assertTrue(garmin_client._is_fresh_json(hr_file, 600.0))
             self.assertFalse(garmin_client._is_fresh_json(hr_file, 0.0))
 
+            empty_list_file = tmp_path / "garmin" / "raw" / "sleep_summaries" / "2023-01-01_2023-01-28.json"
+            config.write_json(empty_list_file, [])
+            self.assertTrue(garmin_client._is_fresh_json(empty_list_file, float("inf")))
+
             err_file = raw_dir / "daily_heart_rate" / "1999-01-01.json"
             config.write_json(err_file, {"error": "timeout"})
             self.assertFalse(garmin_client._is_fresh_json(err_file, 600.0))

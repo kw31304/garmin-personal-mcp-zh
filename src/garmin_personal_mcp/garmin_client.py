@@ -56,7 +56,7 @@ def _is_fresh_json(path: Path, ttl_sec: float) -> bool:
         return False
     try:
         st = path.stat()
-        if st.st_size <= 2:
+        if st.st_size < 2:
             return False
         age = time.time() - st.st_mtime
         if age < 0 or age > ttl_sec:
