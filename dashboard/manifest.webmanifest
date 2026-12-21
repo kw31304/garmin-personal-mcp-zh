@@ -1,0 +1,16 @@
+{
+  "name": "Garmin × Strava 運動健康儀錶板",
+  "short_name": "運動健康",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4f6fa",
+  "theme_color": "#fc5200",
+  "icons": [
+    {
+      "src": "/icons/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

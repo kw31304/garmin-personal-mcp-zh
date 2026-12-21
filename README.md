@@ -147,6 +147,12 @@ python dashboard/serve.py --lan --auto-sync
 - **智慧並行同步＋自動排程**：頁首與「資料完整度」頁面皆提供單顆「同步」按鈕（`POST /api/sync/smart`），支援 **Garmin + Strava 並行同步**、Garmin 短期 TTL 快取（10–15 分鐘內重複點擊略過未過期區塊，無錯誤區塊時不額外驗證連線）、與單次雙輸出聚合；若完全無資料變動則直接略過儀錶板重建。若資料量超過 API 單輪安全額度，將自動切換為背景排程並依剩餘額度動態調整間隔，等待 `:00/:15/:30/:45 UTC` 重置後接力抓完至 100%。
 - **完整度與原始檔連結**：精簡顯示 Strava 詳情進度、剩餘 API 額度與 Garmin 20 類健康／EPOC 覆蓋率，詳細明細收合於折疊區內；所有 Strava 活動名稱旁亦附上 **`.fit ↓`** 下載連結（`https://www.strava.com/activities/<id>/export_original`），供登入 Strava 後自行下載原始檔；星號路段挑戰明細亦提供日期跳轉日曆與時間／PR 對齊顯示。
 
+### 雲端獨立模式（Vercel ＋ Private Blob ＋ iPhone PWA）
+若想完全不開電腦、讓 iPhone 獨立瀏覽並從雲端定時同步，專案已內建 Vercel 部署支援（完整步驟見 [docs/CLOUD.md](docs/CLOUD.md)）：
+- 由根目錄 `app.py`（FastAPI）搭配 `vercel.json` 與 `dashboard/blob_store.py` 運作，所有金鑰存為 Vercel **Secret** 環境變數。
+- 內建自訂密碼登入畫面（`DASHBOARD_PASSCODE` 簽章 Cookie，保留 30 天），保護健康數據、`/assets/data.js` 與 Google Maps 金鑰。
+- 使用 **Private Vercel Blob** 壓縮儲存歷史快取與預聚合結果，並透過 `Vercel Schedules` 每 15 分鐘自動排程（`/api/cron/sync`）接力補齊歷史紀錄；Safari「加入主畫面」即可當作獨立 iPhone PWA 使用。
+
 ### 純靜態離線生成
 若只需產生靜態 HTML 與資料檔（無需啟動背景伺服器）：
 
@@ -183,17 +189,22 @@ garmin-personal-mcp-zh/
 ├── dashboard/
 │   ├── assets/            # 樣式（styles.css）、入口（app.js）、模組化腳本（js/*.js）與 data.js
 │   ├── icons/             # 專屬 SVG 圖示與 favicon.svg
+│   ├── auto_sync.py       # 跨 15 分鐘視窗本機自動排程補齊引擎
+│   ├── blob_store.py      # Private Vercel Blob 壓縮快照／Payload 存取層
 │   ├── completeness.py    # Garmin / Strava 本機完整度稽核與遠端比對
-│   ├── auto_sync.py       # 跨 15 分鐘視窗自動排程補齊引擎
 │   ├── generate_dashboard.py # 多頁多層 RWD HTML 與 data.js 產生器（單次 Bundle 輸出）
+│   ├── manifest.webmanifest  # iPhone / PWA 安裝資訊檔
 │   ├── qr_terminal.py        # 零依賴純 Python 終端機 QR Code 產生器
+│   ├── serve.py              # 本機互動 HTTP 伺服器與同步／偏好 API
 │   ├── starred_prefs.py      # 星號路段管理系統設定（別名／群組／目標）持久化
-│   └── serve.py              # 本機互動 HTTP 伺服器與同步／偏好 API
-│   └── 啟動儀錶板.bat      # Windows 一鍵啟動腳本（含 --lan --auto-sync）
+│   └── 啟動儀錶板.bat        # Windows 一鍵啟動腳本（含 --lan --auto-sync）
+├── app.py                 # Vercel FastAPI 入口（密碼 Cookie 登入、Blob 與排程端點）
+├── requirements.txt       # Vercel Python 相依套件清單
+├── vercel.json            # Vercel Fluid Compute 與每 15 分鐘排程設定
 ├── docs/
 │   ├── DASHBOARD.md       # 儀錶板規格與擴充指南
 │   ├── EXTENDING.md       # 新增 MCP 工具開發指南
-│   └── CLOUD.md           # Cloudflare Workers 雲端版說明
+│   └── CLOUD.md           # Vercel 與 Cloudflare Workers 雲端版說明
 └── tests/
     └── test_mcp.py        # 單元與伺服器端點整合測試
 ```

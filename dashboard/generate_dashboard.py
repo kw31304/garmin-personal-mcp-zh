@@ -785,8 +785,13 @@ PAGE_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-visual">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="運動健康">
 <title>{page_title} － Garmin 健康 ＋ Strava 運動</title>
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg">
+<link rel="apple-touch-icon" href="icons/favicon.svg">
+<link rel="manifest" href="manifest.webmanifest">
 <script>
 try{{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}}catch(_){{}}
 </script>
@@ -918,6 +923,9 @@ def _sync_static_assets(out_dir: Path) -> None:
                 dst_file = dst_sub / rel
                 dst_file.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copy2(f, dst_file)
+    manifest_src = _DASH_DIR / "manifest.webmanifest"
+    if manifest_src.is_file():
+        shutil.copy2(manifest_src, out_dir / "manifest.webmanifest")
 
 
 def generate_dashboard_bundle(

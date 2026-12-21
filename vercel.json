@@ -1,0 +1,16 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "fluid": true,
+  "functions": {
+    "app.py": {
+      "maxDuration": 300
+    }
+  },
+  "schedules": {
+    "auto-sync": {
+      "schedule": "*/15 * * * *",
+      "path": "/api/cron/sync",
+      "requestMethod": "GET"
+    }
+  }
+}

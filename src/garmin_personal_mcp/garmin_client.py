@@ -342,7 +342,8 @@ def sync_garmin_daily_details(
     pause: float = 0.8,
     budget: int | None = None,
     recent_ttl: float = _DEFAULT_DETAIL_RECENT_TTL_SEC,
-) -> dict[str, int]:
+    deadline_ts: float | None = None,
+) -> dict[str, Any]:
     """Fetch per-day high-resolution Garmin details for active dates only (resumable)."""
     c = get_garmin_client()
     active_map = collect_active_garmin_dates(raw_dir)
@@ -351,6 +352,7 @@ def sync_garmin_daily_details(
     fetched = 0
     skipped = 0
     remaining = 0
+    timed_out = False
 
     for ep, method in DAILY_DETAIL_ENDPOINTS.items():
         for d_iso in active_map.get(ep, []):
@@ -360,6 +362,10 @@ def sync_garmin_daily_details(
                 continue
             if d_iso >= refresh_cutoff and _is_fresh_json(target, recent_ttl):
                 skipped += 1
+                continue
+            if deadline_ts is not None and time.monotonic() >= deadline_ts:
+                timed_out = True
+                remaining += 1
                 continue
             if budget is not None and fetched >= budget:
                 remaining += 1
@@ -372,7 +378,7 @@ def sync_garmin_daily_details(
             fetched += 1
             time.sleep(pause)
 
-    return {"fetched": fetched, "skipped": skipped, "remaining": remaining}
+    return {"fetched": fetched, "skipped": skipped, "remaining": remaining, "partial": timed_out}
 
 
 def _slim_garmin_activity(a: dict[str, Any]) -> dict[str, Any]:
@@ -481,6 +487,8 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
     raw_dir = root / "garmin" / "raw"
     pause = float(args.get("pause", 0.8))
     force = bool(args.get("force", False))
+    max_seconds = args.get("max_seconds")
+    deadline_ts = time.monotonic() + float(max_seconds) if max_seconds is not None and float(max_seconds) > 0 else None
     recent_ttl = 0.0 if force else float(args.get("recent_ttl", _DEFAULT_RECENT_TTL_SEC))
     detail_ttl = 0.0 if force else float(args.get("detail_recent_ttl", _DEFAULT_DETAIL_RECENT_TTL_SEC))
     snapshot_ttl = 0.0 if force else float(args.get("snapshot_ttl", _DEFAULT_SNAPSHOT_TTL_SEC))
@@ -497,6 +505,7 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
     refresh_cutoff = today - timedelta(days=2)
     fetched = 0
     skipped = 0
+    partial = False
 
     for name, (method, days) in HEALTH_RANGE_ENDPOINTS.items():
         for cs, ce in chunks(start, today, days):
@@ -507,6 +516,9 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
             if ce >= refresh_cutoff and _is_fresh_json(target, recent_ttl):
                 skipped += 1
                 continue
+            if deadline_ts is not None and time.monotonic() >= deadline_ts:
+                partial = True
+                break
             try:
                 payload = retry(getattr(c, method), cs.isoformat(), ce.isoformat())
             except Exception as exc:
@@ -514,6 +526,8 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
             write_json(target, payload)
             fetched += 1
             time.sleep(pause)
+        if partial:
+            break
 
     # Profile / HR zones / activity types snapshots (cached up to snapshot_ttl)
     for snap_name, method in SNAPSHOT_ENDPOINTS.items():
@@ -521,6 +535,9 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
         if _is_fresh_json(snap_target, snapshot_ttl):
             skipped += 1
             continue
+        if deadline_ts is not None and time.monotonic() >= deadline_ts:
+            partial = True
+            break
         try:
             write_json(snap_target, retry(getattr(c, method)))
             fetched += 1
@@ -532,6 +549,8 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
     fa_target = raw_dir / "fitness_age" / f"{today.isoformat()}.json"
     if _is_fresh_json(fa_target, recent_ttl):
         skipped += 1
+    elif deadline_ts is not None and time.monotonic() >= deadline_ts:
+        partial = True
     else:
         try:
             write_json(fa_target, retry(c.get_fitness_age, today.isoformat()))
@@ -539,15 +558,23 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
         except Exception as exc:
             write_json(fa_target, {"error": str(exc)[:300]})
 
-    detail_res = {"fetched": 0, "skipped": 0, "remaining": 0}
+    detail_res: dict[str, Any] = {"fetched": 0, "skipped": 0, "remaining": 0, "partial": False}
     if args.get("include_daily_details", True):
         budget_arg = args.get("daily_detail_budget")
         budget = int(budget_arg) if budget_arg is not None else None
-        detail_res = sync_garmin_daily_details(raw_dir, pause=pause, budget=budget, recent_ttl=detail_ttl)
+        detail_res = sync_garmin_daily_details(
+            raw_dir,
+            pause=pause,
+            budget=budget,
+            recent_ttl=detail_ttl,
+            deadline_ts=deadline_ts,
+        )
 
     act_res = {"pages": 0, "fetched_new": 0, "total_cached": 0, "full_history_synced": False}
-    if args.get("include_activities", True):
+    if args.get("include_activities", True) and not (deadline_ts is not None and time.monotonic() >= deadline_ts):
         act_res = sync_garmin_activities(raw_dir, pause=pause, recent_ttl=recent_ttl, force=force)
+    elif args.get("include_activities", True):
+        partial = True
 
     return {
         "source": "garmin_health",
@@ -560,4 +587,5 @@ def tool_garmin_sync_health(args: dict[str, Any]) -> dict[str, Any]:
         "daily_details_remaining": detail_res["remaining"],
         "activities_fetched_new": act_res["fetched_new"],
         "activities_total_cached": act_res["total_cached"],
+        "partial": bool(partial or detail_res.get("partial") or detail_res.get("remaining", 0) > 0),
     }

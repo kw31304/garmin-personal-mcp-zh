@@ -4,6 +4,7 @@
   const { DATA, esc, ico, actLink, fitLink, getDocScrollY, setDocScrollY, renderMeta } = GS.core;
 
   let SERVER_LIVE = false;
+  let CLOUD_MODE = false;
   let SYNC_BUSY = false;
   let SYNC_LOG = "";
   let AUTO_SYNC = null;
@@ -80,6 +81,7 @@
       if (!r.ok) return false;
       const j = await r.json();
       SERVER_LIVE = Boolean(j && j.server_mode);
+      CLOUD_MODE = Boolean(j && j.cloud_mode);
       if (j && j.completeness) DATA.completeness = j.completeness;
       if (j && j.auto_sync) AUTO_SYNC = j.auto_sync;
     } catch (_) {
@@ -113,6 +115,7 @@
         return;
       }
       if (res.auto_sync) AUTO_SYNC = res.auto_sync;
+      if (res.cloud_mode !== undefined) CLOUD_MODE = Boolean(res.cloud_mode);
       if (res.payload) {
         Object.assign(DATA, res.payload);
         renderMeta();
@@ -161,7 +164,9 @@
     if (as.state === "running") {
       statusBadge = `<span class="badge badge-strava">同步中</span>`;
     } else if (as.state === "waiting_window") {
-      statusBadge = `<span class="badge badge-amber">排程倒數（${fmtSec(as.wait_seconds_remaining)}）</span>`;
+      statusBadge = CLOUD_MODE
+        ? `<span class="badge badge-amber">雲端 15 分鐘排程接力中</span>`
+        : `<span class="badge badge-amber">排程倒數（${fmtSec(as.wait_seconds_remaining)}）</span>`;
     } else if (as.state === "completed") {
       statusBadge = `<span class="badge badge-green">全部同步完成</span>`;
     } else if (as.state === "error") {
@@ -222,7 +227,7 @@
             <div class="kpi-label">錯誤與狀態</div>
           </div>
           <div class="kpi-val" style="color:${(gc.total_error_chunks || 0) > 0 ? "var(--rose)" : "var(--green)"}">${gc.total_error_chunks ?? 0}<span class="kpi-unit">錯誤</span></div>
-          <div class="kpi-foot">${SERVER_LIVE ? "本機互動模式連線中" : "靜態檢視模式"}</div>
+          <div class="kpi-foot">${SERVER_LIVE ? (CLOUD_MODE ? "Vercel 雲端模式連線中" : "本機互動模式連線中") : "靜態檢視模式"}</div>
         </div>
       </div>
 
@@ -230,7 +235,7 @@
         <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
           <div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
-              <span class="badge ${SERVER_LIVE ? "badge-green" : "badge-amber"}">${SERVER_LIVE ? "互動模式" : "靜態檢視"}</span>
+              <span class="badge ${SERVER_LIVE ? "badge-green" : "badge-amber"}">${SERVER_LIVE ? (CLOUD_MODE ? "雲端模式" : "互動模式") : "靜態檢視"}</span>
               ${statusBadge}
               <span class="section-sub">檢查於 ${esc(comp.checked_at || DATA.generated_at)}</span>
             </div>
@@ -238,7 +243,8 @@
               Strava 詳情快取 <strong>${sc.details_cached ?? 0}/${sc.cached_activities ?? 0}</strong>（尚缺 ${sc.details_missing ?? 0} 筆）
             </div>
           </div>
-          <div style="min-width:96px;min-height:38px;display:flex;justify-content:flex-end;align-items:center">
+          <div style="min-width:96px;min-height:38px;display:flex;justify-content:flex-end;align-items:center;gap:8px">
+            ${CLOUD_MODE ? `<button class="btn btn-sm" id="btn-cloud-logout" type="button">登出</button>` : ""}
             ${SERVER_LIVE ? (as.active
               ? `<button class="btn" id="btn-auto-stop" style="border-color:rgba(225,29,72,0.45);color:var(--rose)">${ico("pause")} 暫停</button>`
               : `<button class="btn btn-indigo" id="btn-smart-sync" ${disabledAttr}>${ico("refresh-cw")} 同步</button>`) : ""}
@@ -265,6 +271,10 @@
 
     el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "同步"));
     el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停"));
+    el.querySelector("#btn-cloud-logout")?.addEventListener("click", async () => {
+      try { await fetch("/api/logout", { method: "POST" }); } catch (_) {}
+      location.href = "/login";
+    });
     updateHeaderSyncBtn();
     if (prevTop > 0) setDocScrollY(prevTop, false);
   }

@@ -167,6 +167,7 @@ def make_handler(
                         ".js": "application/javascript; charset=utf-8",
                         ".svg": "image/svg+xml",
                         ".json": "application/json; charset=utf-8",
+                        ".webmanifest": "application/manifest+json; charset=utf-8",
                     }
                     ctype = mime_map.get(target.suffix.lower())
                     if ctype:

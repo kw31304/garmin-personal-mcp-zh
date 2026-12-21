@@ -804,5 +804,154 @@ class SyncEfficiencyTests(unittest.TestCase):
             self.assertIn("completeness", payload)
 
 
+class VercelCloudTests(unittest.TestCase):
+    def test_blob_store_pack_unpack_and_etag_cache(self):
+        import io
+        import sys
+        import tarfile
+        from types import SimpleNamespace
+
+        dash_dir = Path(__file__).resolve().parents[1] / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import blob_store
+
+        class FakeBlobNotFound(Exception):
+            pass
+
+        class FakeBlobSdk:
+            def __init__(self):
+                self.items = {}
+                self.etags = {}
+                self.get_calls = 0
+
+            def put_blob(self, pathname, body, *, access, allow_overwrite=False, **_kw):
+                assert access == "private"
+                assert allow_overwrite is True
+                self.items[pathname] = bytes(body)
+                self.etags[pathname] = f"etag-{len(body)}-{len(self.etags) + 1}"
+                return SimpleNamespace(pathname=pathname)
+
+            def head_blob(self, pathname):
+                if pathname not in self.items:
+                    raise FakeBlobNotFound("404 not found")
+                return SimpleNamespace(etag=self.etags[pathname], size=len(self.items[pathname]))
+
+            def get_blob(self, pathname, *, access):
+                assert access == "private"
+                if pathname not in self.items:
+                    raise FakeBlobNotFound("404 not found")
+                self.get_calls += 1
+                return SimpleNamespace(body=self.items[pathname], metadata=None)
+
+        sdk = FakeBlobSdk()
+        store = blob_store.BlobStateStore(blob_sync=sdk)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            dst = Path(tmp) / "dst"
+            config.write_json(src / "strava" / "activities_index.json", {"activities": {"1": {"id": 1}}})
+            config.write_json(src / "garmin" / "raw" / "daily_sleep" / "2026-12-20.json", {"ok": True})
+
+            etag = store.save_archive(src)
+            self.assertIsNotNone(etag)
+            self.assertTrue(store.hydrate_data_dir(dst))
+            self.assertEqual(sdk.get_calls, 1)
+            self.assertTrue((dst / "strava" / "activities_index.json").is_file())
+            self.assertTrue((dst / "garmin" / "raw" / "daily_sleep" / "2026-12-20.json").is_file())
+
+            # Second hydrate with matching ETag skips download
+            self.assertFalse(store.hydrate_data_dir(dst))
+            self.assertEqual(sdk.get_calls, 1)
+
+            # Payload & meta roundtrip
+            store.save_payload({"generated_at": "2026-12-21", "strava": {}, "garmin": {}, "completeness": {}})
+            store.save_meta({"garmin_history_seeded": True})
+            self.assertEqual(store.get_payload()["generated_at"], "2026-12-21")
+            self.assertTrue(store.get_meta()["garmin_history_seeded"])
+
+            # Verify unpack rejects path traversal
+            evil_buf = io.BytesIO()
+            with tarfile.open(fileobj=evil_buf, mode="w:gz") as tf:
+                info = tarfile.TarInfo("../escape.txt")
+                data = b"nope"
+                info.size = len(data)
+                tf.addfile(info, io.BytesIO(data))
+            blob_store.unpack_archive(evil_buf.getvalue(), dst / "safe_extract")
+            self.assertFalse((dst / "escape.txt").exists())
+
+    def test_cloud_fastapi_auth_routes_and_cron_sync(self):
+        import sys
+        from fastapi.testclient import TestClient
+
+        root_dir = Path(__file__).resolve().parents[1]
+        if str(root_dir) not in sys.path:
+            sys.path.insert(0, str(root_dir))
+        import app as cloud_app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            env_vars = {
+                "FITNESS_DATA_DIR": str(data_dir),
+                "DASHBOARD_PASSCODE": "ride-fast-2026",
+                "CRON_SECRET": "super-secret-cron-token-1234",
+                "GOOGLE_MAPS_API_KEY": "test-maps-key-xyz",
+            }
+            cloud_app._LOCAL_PAYLOAD_CACHE["data"] = None
+            cloud_app._LOCAL_META.clear()
+
+            with patch.dict(os.environ, env_vars, clear=False), patch.object(
+                cloud_app, "blob_configured", return_value=False
+            ):
+                client = TestClient(cloud_app.app)
+
+                # Static styles and manifest are public; dashboard & data.js require auth
+                self.assertEqual(client.get("/assets/styles.css").status_code, 200)
+                self.assertEqual(client.get("/manifest.webmanifest").status_code, 200)
+
+                r_unauth_html = client.get("/", follow_redirects=False)
+                self.assertEqual(r_unauth_html.status_code, 302)
+                self.assertIn("/login", r_unauth_html.headers["location"])
+
+                self.assertEqual(client.get("/assets/data.js").status_code, 401)
+                self.assertEqual(client.get("/api/status").status_code, 401)
+
+                # Wrong passcode fails
+                r_bad = client.post("/login", data={"passcode": "wrong", "next": "/index.html"}, follow_redirects=False)
+                self.assertEqual(r_bad.status_code, 401)
+
+                # Correct passcode sets cookie & unlocks everything
+                r_ok = client.post("/login", data={"passcode": "ride-fast-2026", "next": "/sport.html"}, follow_redirects=False)
+                self.assertEqual(r_ok.status_code, 303)
+                self.assertEqual(r_ok.headers["location"], "/sport.html")
+
+                r_page = client.get("/index.html")
+                self.assertEqual(r_page.status_code, 200)
+                self.assertIn("manifest.webmanifest", r_page.text)
+
+                r_datajs = client.get("/assets/data.js")
+                self.assertEqual(r_datajs.status_code, 200)
+                self.assertIn("test-maps-key-xyz", r_datajs.text)
+
+                r_status = client.get("/api/status")
+                self.assertEqual(r_status.status_code, 200)
+                self.assertTrue(r_status.json()["cloud_mode"])
+
+                # Cron requires Bearer CRON_SECRET
+                self.assertEqual(client.get("/api/cron/sync").status_code, 401)
+                with patch.object(
+                    cloud_app,
+                    "_run_cloud_sync_step",
+                    return_value={"ok": True, "mode": "done", "message": "synced"},
+                ) as mock_cron_sync:
+                    r_cron = client.get(
+                        "/api/cron/sync",
+                        headers={"Authorization": "Bearer super-secret-cron-token-1234"},
+                    )
+                    self.assertEqual(r_cron.status_code, 200)
+                    self.assertTrue(r_cron.json()["ok"])
+                    mock_cron_sync.assert_called_once_with(reason="schedule")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -96,7 +96,9 @@ dashboard/
 ├── icons/                # 專屬 SVG 圖示與 favicon.svg
 ├── completeness.py       # Garmin / Strava 本機完整度稽核與遠端比對
 ├── auto_sync.py          # 跨 15 分鐘視窗自動排程與 smart_sync 並行引擎
+├── blob_store.py         # Private Vercel Blob 壓縮快照／Payload 存取層
 ├── generate_dashboard.py # 多頁 HTML 與 data.js 產生器（含 generate_dashboard_bundle）
+├── manifest.webmanifest  # iPhone / PWA 加入主畫面清單
 ├── qr_terminal.py        # 零依賴純 Python 終端機 QR Code 產生器
 ├── starred_prefs.py      # 星號路段管理系統設定（別名／群組／目標）持久化
 └── serve.py              # 本機互動 HTTP 伺服器與同步／設定 API
