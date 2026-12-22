@@ -10,15 +10,23 @@
   const _NOW = new Date();
   const CUR_YEAR = String(_NOW.getFullYear());
   const CUR_MONTH = String(_NOW.getMonth() + 1).padStart(2, "0");
-  const _ssY = ssGet("gs_hist_year");
-  const _ssM = ssGet("gs_hist_month");
-  const _ssQ = ssGet("gs_hist_q");
-  const _ssP = ssGet("gs_hist_page");
-  let HIST_YEAR = _ssY !== null ? _ssY : CUR_YEAR;
-  let HIST_MONTH = _ssM !== null ? _ssM : CUR_MONTH;
-  let HIST_QUERY = _ssQ !== null ? _ssQ : "";
-  let HIST_PAGE = _ssP ? Math.max(1, Number(_ssP) || 1) : 1;
+  let HIST_YEAR = CUR_YEAR;
+  let HIST_MONTH = CUR_MONTH;
+  let HIST_QUERY = "";
+  let HIST_PAGE = 1;
   const HIST_PAGE_SIZE = 10;
+
+  function loadHistoryState() {
+    const ssY = ssGet("gs_hist_year");
+    const ssM = ssGet("gs_hist_month");
+    const ssQ = ssGet("gs_hist_q");
+    const ssP = ssGet("gs_hist_page");
+    HIST_YEAR = ssY !== null ? ssY : CUR_YEAR;
+    HIST_MONTH = ssM !== null ? ssM : CUR_MONTH;
+    HIST_QUERY = ssQ !== null ? ssQ : "";
+    HIST_PAGE = ssP ? Math.max(1, Number(ssP) || 1) : 1;
+  }
+  loadHistoryState();
 
   function saveHistoryState() {
     ssSet("gs_hist_year", HIST_YEAR);
@@ -210,6 +218,7 @@
   function renderSportPage() {
     const el = document.getElementById("page-sport");
     if (!el) return;
+    loadHistoryState();
     document.querySelectorAll?.("body > #starred-mgr-panel").forEach(n => n.remove?.());
     const s = DATA.strava;
     const rh = s.ride_highlights;

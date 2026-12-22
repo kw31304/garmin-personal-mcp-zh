@@ -32,6 +32,10 @@
   function renderCalendarPage(anim) {
     const el = document.getElementById("page-calendar");
     if (!el) return;
+    const ssM = ssGet("gs_cal_month");
+    const ssD = ssGet("gs_cal_date");
+    if (ssM) CAL_MONTH = ssM;
+    if (ssD !== null) CAL_SELECTED_DATE = ssD || null;
     const actsByDate = (DATA.strava && DATA.strava.calendar_by_date) || {};
     const healthByDate = (DATA.garmin && DATA.garmin.calendar_health) || {};
     const months = buildMonthOptions();
@@ -246,6 +250,7 @@
         const prevHtml = calGrid ? calGrid.innerHTML : "";
         const prevHeight = calGrid ? (calGrid.offsetHeight || 0) : 0;
         CAL_MONTH = months[next];
+        saveCalendarState();
         renderCalendarPage({
           dir,
           fromOffset: dragMeta ? dragMeta.offset : 0,
@@ -266,6 +271,7 @@
       const prevHeight = calGrid ? (calGrid.offsetHeight || 0) : 0;
       CAL_MONTH = months[0];
       CAL_SELECTED_DATE = null;
+      saveCalendarState();
       renderCalendarPage({ dir: "next", fromOffset: 0, fromOpacity: 0.92, prevHtml, prevHeight });
     });
     el.querySelector("#cal-month-sel")?.addEventListener("change", e => {
@@ -275,6 +281,7 @@
       const prevHtml = calGrid ? calGrid.innerHTML : "";
       const prevHeight = calGrid ? (calGrid.offsetHeight || 0) : 0;
       CAL_MONTH = nextYm;
+      saveCalendarState();
       renderCalendarPage({ dir, fromOffset: 0, fromOpacity: 0.92, prevHtml, prevHeight });
     });
 
