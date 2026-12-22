@@ -23,8 +23,13 @@
 
   function renderBarChart(containerId, items, opts) {
     const { valueKey, labelKey, color, unit, tipFormatter } = opts;
-    const W = 560, H = 200, padL = 36, padR = 10, padT = 16, padB = 28;
+    const W = 560;
+    const H = Number(opts?.height || 200);
+    const padL = Number(opts?.padL ?? 36);
+    const padR = Number(opts?.padR ?? 10);
+    const padT = 16, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
+    const syncAttr = opts?.syncGroup ? ` data-sync-group="${esc(opts.syncGroup)}"` : "";
     const vals = items.map(d => Number(d[valueKey] || 0));
     const maxVal = Math.max(...vals, 1);
     const bw = cw / Math.max(items.length, 1);
@@ -47,15 +52,15 @@
       const fill = typeof color === "function" ? color(d) : color;
       const showLbl = items.length <= 14 || i % Math.ceil(items.length / 7) === 0 || i === items.length - 1;
       const tip = esc(tipFormatter ? tipFormatter(d) : `${d[labelKey]}：${v} ${unit}`);
-      return `<g class="svg-pt" data-idx="${i}" data-x="${cx.toFixed(1)}" data-tip="${tip}">` +
+      return `<g class="svg-pt" data-idx="${i}" data-x="${cx.toFixed(1)}" data-date="${esc(d.date || "")}" data-tip="${tip}">` +
              `<rect x="${(padL + i * bw).toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${ch}" fill="transparent" />` +
              `<rect class="bar-rect" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(bh, v > 0 ? 3 : 0).toFixed(1)}" rx="${barRx.toFixed(1)}" fill="${fill}" opacity="0.92" />` +
              (showLbl ? `<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="var(--muted)" font-size="9.5">${esc(d[labelKey])}</text>` : "") +
              `</g>`;
     }).join("");
 
-    return `<div class="chart-wrap" id="${containerId}">
-      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="bar" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
+    return `<div class="chart-wrap" id="${containerId}"${syncAttr}>
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="bar" data-slot-center="1" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
         ${gridLines}
         <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
         ${bars}
@@ -65,9 +70,15 @@
   }
 
   function renderLineChart(containerId, items, seriesList, unit, opts) {
-    const W = 560, H = 200, padL = 36, padR = 12, padT = 16, padB = 28;
+    const W = 560;
+    const H = Number(opts?.height || 200);
+    const padL = Number(opts?.padL ?? 36);
+    const padR = Number(opts?.padR ?? 12);
+    const padT = 16, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
     const baseY = padT + ch;
+    const slotCenter = Boolean(opts?.slotCenter);
+    const syncAttr = opts?.syncGroup ? ` data-sync-group="${esc(opts.syncGroup)}"` : "";
     const tl = opts && opts.targetLine && opts.targetLine.value !== null && opts.targetLine.value !== undefined && !Number.isNaN(Number(opts.targetLine.value))
       ? { value: Number(opts.targetLine.value), label: opts.targetLine.label || "目標", color: opts.targetLine.color || "#10b981" }
       : null;
@@ -85,7 +96,9 @@
     const yMin = Math.max(0, Math.floor(minV - span * 0.14));
     const yMax = Math.ceil(maxV + span * 0.14);
 
-    const mapX = i => padL + (items.length <= 1 ? cw / 2 : (i / (items.length - 1)) * cw);
+    const mapX = slotCenter
+      ? i => padL + ((i + 0.5) / Math.max(items.length, 1)) * cw
+      : i => padL + (items.length <= 1 ? cw / 2 : (i / (items.length - 1)) * cw);
     const mapY = v => padT + ch - ((v - yMin) / Math.max(yMax - yMin, 1)) * ch;
 
     const gridLines = [0, 0.5, 1].map(f => {
@@ -158,8 +171,8 @@
         })()
       : "";
 
-    return `<div class="chart-wrap" id="${containerId}">
-      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="line" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
+    return `<div class="chart-wrap" id="${containerId}"${syncAttr}>
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="line" data-slot-center="${slotCenter ? "1" : "0"}" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
         <defs>${gradDefs}</defs>
         ${gridLines}
         ${targetSvg}
@@ -210,6 +223,14 @@
   }
 
   function bindChartTips(root) {
+    const syncGroups = new Map();
+    root.querySelectorAll(".chart-wrap[data-sync-group]").forEach(w => {
+      const g = w.dataset.syncGroup;
+      if (!g) return;
+      if (!syncGroups.has(g)) syncGroups.set(g, []);
+      syncGroups.get(g).push(w);
+    });
+
     root.querySelectorAll(".chart-wrap").forEach(wrap => {
       const tipEl = wrap.querySelector(".chart-tip");
       const svg = wrap.querySelector(".chart-svg");
@@ -222,8 +243,10 @@
         const padR = Number(svg.dataset.padR || 10);
         const cw = Math.max(W - padL - padR, 1);
         const mode = svg.dataset.mode || "bar";
+        const useSlotCenter = mode === "bar" || svg.dataset.slotCenter === "1";
+        const syncGroupName = wrap.dataset.syncGroup || "";
 
-        const activateIdx = idx => {
+        const activateIdx = (idx, actOpts) => {
           if (!pts.length) return;
           const clamped = Math.max(0, Math.min(pts.length - 1, idx));
           const pt = pts[clamped];
@@ -238,6 +261,13 @@
           if (typeof wrap._onSelect === "function") {
             wrap._onSelect(clamped, pt.dataset.date || "", pt);
           }
+          if (!actOpts?.fromSync && syncGroupName && syncGroups.has(syncGroupName)) {
+            syncGroups.get(syncGroupName).forEach(peer => {
+              if (peer !== wrap && typeof peer._activateIdx === "function") {
+                peer._activateIdx(clamped, { fromSync: true });
+              }
+            });
+          }
         };
         wrap._activateIdx = activateIdx;
 
@@ -247,10 +277,10 @@
           if (!rect.width) return 0;
           const svgX = ((clientX - rect.left) / rect.width) * W;
           const ratio = (svgX - padL) / cw;
-          if (mode === "line") {
-            return count <= 1 ? 0 : Math.round(ratio * (count - 1));
+          if (useSlotCenter) {
+            return Math.floor(ratio * count);
           }
-          return Math.floor(ratio * count);
+          return count <= 1 ? 0 : Math.round(ratio * (count - 1));
         };
 
         pts.forEach((pt, idx) => {

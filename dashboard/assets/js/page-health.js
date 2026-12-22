@@ -164,29 +164,33 @@
               <div class="kpi-foot">${esc(g.epoc_summary.latest_date || "—")}${g.epoc_summary.latest_te_lbl ? ` · ${esc(fmtTeLabel(g.epoc_summary.latest_te_lbl))}` : ""}</div>
             </div>
           </div>
-          <div class="grid-2" style="margin-top:16px">
-            <div class="card">
+        ` : ""}
+        <div class="hl-sync-bar" id="hl-rec-sync-bar">點選或左右滑動任一圖表，所有指標將上下同步對齊同一天</div>
+        <div class="hl-sync-stack">
+          ${g.epoc_summary ? `
+            <div class="card hl-sync-card">
               <div class="chart-head-row">
                 <div class="kpi-label">每日運動負荷 EPOC（近 30 天）</div>
               </div>
               ${renderBarChart("chart-epoc-30d", g.days_30, {
                 valueKey: "epoc", labelKey: "label",
+                height: 156, padL: 36, padR: 12, syncGroup: "hl-recovery",
                 color: d => (d.epoc || 0) >= 200 ? "#e11d48" : (d.epoc || 0) >= 100 ? "#d97706" : "#0284c7",
                 unit: "EPOC",
                 tipFormatter: d => `${d.date}：EPOC ${d.epoc ?? 0}（近7日累積 ${d.epoc_7d ?? 0}）`,
               })}
             </div>
-            <div class="card">
+            <div class="card hl-sync-card">
               <div class="chart-head-row">
                 <div class="kpi-label">7 日滾動累積負荷 EPOC</div>
                 <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#7c3aed"></span>7日負荷</span></div>
               </div>
-              ${renderLineChart("chart-epoc-7d", g.days_30, [{ key: "epoc_7d", label: "7日負荷", color: "#7c3aed" }], "EPOC")}
+              ${renderLineChart("chart-epoc-7d", g.days_30, [{ key: "epoc_7d", label: "7日負荷", color: "#7c3aed" }], "EPOC", {
+                height: 156, padL: 36, padR: 12, slotCenter: true, syncGroup: "hl-recovery",
+              })}
             </div>
-          </div>
-        ` : ""}
-        <div class="grid-2" style="margin-top:16px">
-          <div class="card">
+          ` : ""}
+          <div class="card hl-sync-card">
             <div class="chart-head-row">
               <div class="kpi-label">夜間平均 HRV 與靜止心率</div>
               <div class="chart-series-legend">
@@ -197,9 +201,9 @@
             ${renderLineChart("chart-hrv", g.days_30, [
               { key: "hrv", label: "HRV", color: "#059669" },
               { key: "resting_hr", label: "靜止心率", color: "#e11d48" },
-            ], "")}
+            ], "", { height: 156, padL: 36, padR: 12, slotCenter: true, syncGroup: "hl-recovery" })}
           </div>
-          <div class="card">
+          <div class="card hl-sync-card">
             <div class="chart-head-row">
               <div class="kpi-label">Body Battery 每日最高／最低</div>
               <div class="chart-series-legend">
@@ -210,15 +214,17 @@
             ${renderLineChart("chart-bb", g.days_30, [
               { key: "bb_high", label: "最高", color: "#0284c7" },
               { key: "bb_low", label: "最低", color: "#d97706" },
-            ], "")}
+            ], "", { height: 156, padL: 36, padR: 12, slotCenter: true, syncGroup: "hl-recovery" })}
           </div>
-        </div>
-        <div class="card" style="margin-top:16px">
-          <div class="chart-head-row">
-            <div class="kpi-label">每日壓力分數趨勢（近 30 天）</div>
-            <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#ea580c"></span>平均壓力</span></div>
+          <div class="card hl-sync-card">
+            <div class="chart-head-row">
+              <div class="kpi-label">每日壓力分數趨勢（近 30 天）</div>
+              <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#ea580c"></span>平均壓力</span></div>
+            </div>
+            ${renderLineChart("chart-stress", g.days_30, [{ key: "stress", label: "壓力", color: "#ea580c" }], "分", {
+              height: 156, padL: 36, padR: 12, slotCenter: true, syncGroup: "hl-recovery",
+            })}
           </div>
-          ${renderLineChart("chart-stress", g.days_30, [{ key: "stress", label: "壓力", color: "#ea580c" }], "分")}
         </div>
       </div>
 
@@ -274,6 +280,32 @@
       </div>
     `;
     bindChartTips(el);
+    const recSyncBar = el.querySelector("#hl-rec-sync-bar");
+    const recWraps = [...el.querySelectorAll('.chart-wrap[data-sync-group="hl-recovery"]')];
+    if (recSyncBar && recWraps.length && Array.isArray(g.days_30) && g.days_30.length) {
+      let lastSyncIdx = -1;
+      const updateRecSyncBar = idx => {
+        if (idx === lastSyncIdx || idx < 0 || idx >= g.days_30.length) return;
+        lastSyncIdx = idx;
+        const d = g.days_30[idx];
+        const chips = [];
+        if (g.epoc_summary) {
+          chips.push(`<span class="hl-sync-chip">EPOC <strong>${d.epoc ?? 0}</strong></span>`);
+          chips.push(`<span class="hl-sync-chip">7日 <strong>${d.epoc_7d ?? 0}</strong></span>`);
+        }
+        chips.push(`<span class="hl-sync-chip">HRV <strong>${d.hrv !== null && d.hrv !== undefined ? `${d.hrv} ms` : "—"}</strong></span>`);
+        chips.push(`<span class="hl-sync-chip">靜心 <strong>${d.resting_hr !== null && d.resting_hr !== undefined ? `${d.resting_hr} bpm` : "—"}</strong></span>`);
+        chips.push(`<span class="hl-sync-chip">BB <strong>${(d.bb_high !== null && d.bb_high !== undefined) || (d.bb_low !== null && d.bb_low !== undefined) ? `${d.bb_low ?? "—"}–${d.bb_high ?? "—"}` : "—"}</strong></span>`);
+        chips.push(`<span class="hl-sync-chip">壓力 <strong>${d.stress !== null && d.stress !== undefined ? d.stress : "—"}</strong></span>`);
+        recSyncBar.innerHTML = `<span class="hl-sync-date">${esc(d.date || "")}</span><div class="hl-sync-chips">${chips.join("")}</div>`;
+      };
+      recWraps.forEach(w => {
+        w._onSelect = idx => updateRecSyncBar(idx);
+      });
+      if (typeof recWraps[0]._activateIdx === "function") {
+        recWraps[0]._activateIdx(g.days_30.length - 1);
+      }
+    }
     if (vo2List.length) {
       const vo2Wrap = el.querySelector("#chart-vo2");
       const matchEl = el.querySelector("#vo2-strava-match");
