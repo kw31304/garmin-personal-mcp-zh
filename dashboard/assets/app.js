@@ -198,12 +198,149 @@
 
   GS.navigate = (href, pageKey) => navigateTo(href, pageKey, { push: true });
 
+  function initPullToRefresh() {
+    if (typeof document === "undefined" || !document.body) return;
+    const wrapEl = document.querySelector(".wrap");
+    if (!wrapEl || typeof wrapEl.addEventListener !== "function") return;
+
+    const pill = document.createElement("div");
+    pill.className = "ptr-pill";
+    pill.setAttribute("aria-live", "polite");
+    pill.innerHTML = `${core.ico("refresh-cw")}<span class="ptr-label">繼續下拉重新整理</span>`;
+    document.body.appendChild(pill);
+    const labelEl = pill.querySelector(".ptr-label");
+    const iconEl = pill.querySelector("img.ico");
+
+    const THRESHOLD = 52;
+    let startX = 0;
+    let startY = 0;
+    let tracking = false;
+    let engaged = false;
+    let ready = false;
+    let refreshing = false;
+
+    const resetVisual = (immediate = false) => {
+      pill.classList.remove("dragging", "visible", "ready", "loading");
+      pill.style.transform = "";
+      wrapEl.style.transition = immediate ? "" : "transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)";
+      wrapEl.style.transform = "";
+      if (!immediate) {
+        setTimeout(() => {
+          if (!tracking && !refreshing) wrapEl.style.transition = "";
+        }, 260);
+      }
+      if (iconEl) iconEl.style.transform = "";
+      if (labelEl) labelEl.textContent = "繼續下拉重新整理";
+    };
+
+    const shouldIgnore = target => {
+      if (!target || !target.closest) return false;
+      return Boolean(target.closest(
+        ".mgr-modal-backdrop, #starred-mgr-panel, .seg-map-canvas, #seg-leaflet-map, .gm-style, .svg-chart-wrap, .seg-elev-wrap, .donut-row, input, textarea, select"
+      ));
+    };
+
+    const atTop = () => {
+      const shell = document.getElementById("app-shell");
+      return core.getDocScrollY() <= 2 && (!shell || shell.scrollTop <= 2);
+    };
+
+    window.addEventListener("touchstart", e => {
+      if (refreshing || !e.touches || e.touches.length !== 1) return;
+      if (!atTop() || shouldIgnore(e.target)) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      tracking = true;
+      engaged = false;
+      ready = false;
+    }, { passive: true });
+
+    window.addEventListener("touchmove", e => {
+      if (!tracking || refreshing || !e.touches || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+
+      if (!engaged) {
+        if (dy < -4 || !atTop() || (Math.abs(dx) > 10 && Math.abs(dx) > dy * 0.85)) {
+          tracking = false;
+          return;
+        }
+        if (dy <= 14) return;
+        engaged = true;
+        wrapEl.style.transition = "none";
+        pill.classList.add("dragging");
+      }
+
+      if (dy <= 0) {
+        resetVisual(true);
+        return;
+      }
+      if (e.cancelable) e.preventDefault();
+
+      const damped = Math.min(74, Math.round(dy * 0.48));
+      ready = damped >= THRESHOLD;
+      const pullY = Math.round(damped * 0.65);
+      const pillY = Math.min(18, damped - 36);
+      wrapEl.style.transform = `translateY(${pullY}px)`;
+      pill.classList.add("visible");
+      pill.classList.toggle("ready", ready);
+      pill.style.transform = `translate(-50%, ${pillY}px) scale(${ready ? 1 : 0.96})`;
+      if (iconEl) iconEl.style.transform = `rotate(${Math.round(damped * 4.5)}deg)`;
+      if (labelEl) labelEl.textContent = ready ? "放開立即重新整理" : "繼續下拉重新整理";
+    }, { passive: false });
+
+    const finishTouch = async () => {
+      if (!tracking) return;
+      tracking = false;
+      if (!engaged) return;
+
+      if (!ready) {
+        resetVisual(false);
+        return;
+      }
+
+      refreshing = true;
+      pill.classList.remove("dragging");
+      pill.classList.add("visible", "ready", "loading");
+      pill.style.transform = "translate(-50%, 6px) scale(1)";
+      if (iconEl) iconEl.style.transform = "";
+      if (labelEl) labelEl.textContent = "重新整理中…";
+      wrapEl.style.transition = "transform 0.2s ease";
+      wrapEl.style.transform = "translateY(38px)";
+      core.saveScrollNow(activePageKey);
+
+      if (location.protocol !== "file:" && typeof fetch === "function") {
+        try {
+          const urls = [...new Set([
+            location.href,
+            "/assets/styles.css",
+            "/assets/data.js",
+            ...[...loadedScripts].filter(p => p.startsWith("/")),
+          ])];
+          await Promise.race([
+            Promise.all(urls.map(u => fetch(u, { cache: "reload", credentials: "same-origin" }).catch(() => {}))),
+            new Promise(resolve => setTimeout(resolve, 3000)),
+          ]);
+        } catch (_) {}
+      }
+      location.reload();
+    };
+
+    window.addEventListener("touchend", finishTouch, { passive: true });
+    window.addEventListener("touchcancel", () => {
+      if (!tracking) return;
+      tracking = false;
+      if (engaged && !refreshing) resetVisual(false);
+    }, { passive: true });
+  }
+
   function init() {
     activePageKey = document.body.dataset.page || "calendar";
     core.initTheme();
     core.initBottomDockGuard();
     core.renderMeta();
     updateNavHighlight(activePageKey);
+    initPullToRefresh();
 
     document.querySelectorAll("[data-nav]").forEach(link => {
       link.addEventListener("click", e => {

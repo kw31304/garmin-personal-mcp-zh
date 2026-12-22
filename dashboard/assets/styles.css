@@ -1962,3 +1962,52 @@ details summary::-webkit-details-marker { display: none; }
   .cal-dots { display: flex; }
   .health-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------------- Pull to Refresh (iOS PWA Friendly) ---------------- */
+.ptr-pill {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translate(-50%, -72px) scale(0.92);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--dock-bg);
+  border: 1px solid var(--dock-border);
+  box-shadow: var(--dock-shadow);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  color: var(--dock-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+.ptr-pill.dragging {
+  transition: background-color 0.2s ease;
+}
+.ptr-pill.visible {
+  opacity: 1;
+}
+.ptr-pill.ready {
+  background: rgba(234, 88, 12, 0.88);
+  border-color: rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+}
+.ptr-pill img.ico {
+  width: 15px;
+  height: 15px;
+  filter: brightness(0) invert(1);
+  transition: transform 0.12s linear;
+}
+.ptr-pill.loading img.ico {
+  animation: ptr-spin 0.85s linear infinite;
+}
+@keyframes ptr-spin {
+  to { transform: rotate(360deg); }
+}
