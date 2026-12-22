@@ -2,6 +2,7 @@
 """Generate the multi-page Garmin + Strava dashboard and shared assets/data.js."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -795,7 +796,7 @@ PAGE_TEMPLATE = """<!DOCTYPE html>
 <script>
 try{{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}}catch(_){{}}
 </script>
-<link rel="stylesheet" href="assets/styles.css">{extra_head}
+<link rel="stylesheet" href="assets/styles.css?v={asset_v}">{extra_head}
 </head>
 <body data-page="{page_key}">
 <div class="ambient-bg" aria-hidden="true"></div>
@@ -856,7 +857,7 @@ try{{var _p=document.body.dataset.page,_s=sessionStorage.getItem("gs_subtab_"+_p
 </script>
 
 <script src="assets/data.js"></script>{extra_scripts}
-<script src="assets/app.js"></script>
+<script src="assets/app.js?v={asset_v}"></script>
 </body>
 </html>
 """
@@ -907,6 +908,21 @@ PAGE_SCRIPTS: dict[str, list[str]] = {
 }
 
 
+def _compute_asset_version(out_dir: Path) -> str:
+    """Return a deterministic short content hash for CSS and modular JS assets."""
+    h = hashlib.sha256()
+    assets_dir = out_dir / "assets"
+    candidates: list[Path] = [assets_dir / "styles.css", assets_dir / "app.js"]
+    js_dir = assets_dir / "js"
+    if js_dir.is_dir():
+        candidates.extend(sorted(js_dir.glob("*.js")))
+    for p in candidates:
+        if p.is_file():
+            h.update(p.name.encode("utf-8"))
+            h.update(p.read_bytes())
+    return h.hexdigest()[:8]
+
+
 def _sync_static_assets(out_dir: Path) -> None:
     if out_dir.resolve() == _DASH_DIR.resolve():
         return
@@ -946,6 +962,8 @@ def generate_dashboard_bundle(
         encoding="utf-8",
     )
 
+    asset_v = _compute_asset_version(out_dir)
+
     for filename, page_key, title, root_id, subtitle in PAGES:
         subtabs = PAGE_SUBTABS.get(page_key, [])
         subtab_parts: list[str] = []
@@ -959,7 +977,7 @@ def generate_dashboard_bundle(
             )
         subtabs_html = "".join(subtab_parts)
         extra_head = ""
-        script_tags = [f'<script src="{src}"></script>' for src in PAGE_SCRIPTS.get(page_key, [])]
+        script_tags = [f'<script src="{src}?v={asset_v}"></script>' for src in PAGE_SCRIPTS.get(page_key, [])]
         extra_scripts = ("\n" + "\n".join(script_tags)) if script_tags else ""
         page_path = out_dir / filename
         page_path.write_text(
@@ -971,6 +989,7 @@ def generate_dashboard_bundle(
                 subtabs_html=subtabs_html,
                 extra_head=extra_head,
                 extra_scripts=extra_scripts,
+                asset_v=asset_v,
                 active_calendar=" active" if page_key == "calendar" else "",
                 active_sport=" active" if page_key == "sport" else "",
                 active_health=" active" if page_key == "health" else "",

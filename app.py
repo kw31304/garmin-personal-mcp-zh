@@ -563,9 +563,10 @@ def manifest_file():
 
 
 @app.get("/assets/styles.css")
-def styles_css():
+def styles_css(request: Request):
     css_file = _DASH_DIR / "assets" / "styles.css"
-    return FileResponse(css_file, media_type="text/css; charset=utf-8", headers={"Cache-Control": "public, max-age=3600"})
+    cc = "public, max-age=86400" if request.query_params.get("v") else "public, no-cache"
+    return FileResponse(css_file, media_type="text/css; charset=utf-8", headers={"Cache-Control": cc})
 
 
 @app.get("/icons/{icon_name}")
@@ -582,7 +583,8 @@ def icon_asset(icon_name: str):
 def app_js(request: Request):
     if denied := _auth_guard(request, is_html=False):
         return denied
-    return FileResponse(_DASH_DIR / "assets" / "app.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "private, max-age=300"})
+    cc = "private, max-age=86400" if request.query_params.get("v") else "private, no-cache"
+    return FileResponse(_DASH_DIR / "assets" / "app.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": cc})
 
 
 @app.get("/assets/js/{js_name}")
@@ -593,7 +595,8 @@ def module_js(js_name: str, request: Request):
     target = (js_dir / js_name).resolve()
     if not target.is_relative_to(js_dir) or target.suffix != ".js" or not target.is_file():
         return JSONResponse({"error": "Not found"}, status_code=404)
-    return FileResponse(target, media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "private, max-age=300"})
+    cc = "private, max-age=86400" if request.query_params.get("v") else "private, no-cache"
+    return FileResponse(target, media_type="application/javascript; charset=utf-8", headers={"Cache-Control": cc})
 
 
 @app.get("/assets/data.js")
@@ -734,4 +737,4 @@ def dashboard_page(request: Request, page_name: str = "index.html"):
         return HTMLResponse("Not Found", status_code=404)
     if denied := _auth_guard(request, is_html=True):
         return denied
-    return FileResponse(_DASH_DIR / filename, media_type="text/html; charset=utf-8", headers={"Cache-Control": "private, max-age=60"})
+    return FileResponse(_DASH_DIR / filename, media_type="text/html; charset=utf-8", headers={"Cache-Control": "private, no-cache"})

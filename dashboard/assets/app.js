@@ -50,6 +50,12 @@
   let navSeq = 0;
   const loadedScripts = new Set();
   const inflightScripts = new Map();
+  const ASSET_VER = (() => {
+    const cur = document.currentScript?.getAttribute("src") || "";
+    const m = cur.match(/[?&]v=([a-zA-Z0-9_-]+)/);
+    return m ? m[1] : "";
+  })();
+  const withAssetVer = src => (ASSET_VER && !src.includes("?") ? `${src}?v=${ASSET_VER}` : src);
 
   function normScriptPath(src) {
     try {
@@ -69,7 +75,7 @@
     if (inflightScripts.has(key)) return inflightScripts.get(key);
     const p = new Promise((resolve, reject) => {
       const sc = document.createElement("script");
-      sc.src = src;
+      sc.src = withAssetVer(src);
       sc.async = false;
       sc.onload = () => {
         loadedScripts.add(key);
@@ -120,7 +126,7 @@
           const path = normScriptPath(src);
           if (loadedScripts.has(path) || seen.has(path)) return;
           seen.add(path);
-          fetch(src, { credentials: "same-origin" }).catch(() => {});
+          fetch(withAssetVer(src), { credentials: "same-origin" }).catch(() => {});
         });
       });
     };
