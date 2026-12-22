@@ -417,11 +417,11 @@
 
     bindChartTips(el);
     bindSubtabs(el, [
-      { id: "sp-overview", label: "總覽里程碑" },
-      { id: "sp-trends", label: "趨勢圖表" },
-      { id: "sp-history", label: "歷史活動清單" },
-      { id: "sp-records", label: "運動統計與最佳" },
-      { id: "sp-starred", label: "星號路段" },
+      { id: "sp-overview", label: "總覽里程碑", icon: "flag" },
+      { id: "sp-trends", label: "趨勢圖表", icon: "trending-up" },
+      { id: "sp-history", label: "歷史活動清單", icon: "list" },
+      { id: "sp-records", label: "運動統計與最佳", icon: "trophy" },
+      { id: "sp-starred", label: "星號路段", icon: "star" },
     ]);
     renderHistoryList();
 

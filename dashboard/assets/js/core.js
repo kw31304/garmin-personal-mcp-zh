@@ -159,9 +159,12 @@
     activeSubtab = initialSub;
 
     if (dockSlot && Array.isArray(tabs)) {
-      dockSlot.innerHTML = tabs.map(t =>
-        `<button class="subtab-btn${t.id === initialSub ? " active" : ""}" data-sub="${esc(t.id)}">${esc(t.label)}</button>`
-      ).join("");
+      dockSlot.innerHTML = tabs.map(t => {
+        const isAct = t.id === initialSub;
+        const inner = t.icon ? ico(t.icon, "ico") : esc(t.label);
+        const cls = `subtab-btn${t.icon ? " subtab-icon" : ""}${isAct ? " active" : ""}`;
+        return `<button type="button" class="${cls}" data-sub="${esc(t.id)}" title="${esc(t.label)}" aria-label="${esc(t.label)}" aria-selected="${isAct ? "true" : "false"}">${inner}</button>`;
+      }).join("");
     }
     if (initialSub) {
       contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${initialSub}`));
@@ -177,7 +180,11 @@
         saveScrollNow(pageKey);
         activeSubtab = target;
         ssSet(`gs_subtab_${pageKey}`, target);
-        tabHost.querySelectorAll(".subtab-btn").forEach(b => b.classList.toggle("active", b === btn));
+        tabHost.querySelectorAll(".subtab-btn").forEach(b => {
+          const on = b === btn;
+          b.classList.toggle("active", on);
+          b.setAttribute("aria-selected", on ? "true" : "false");
+        });
         contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${target}`));
         restoreScrollNow(pageKey, target);
         if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {

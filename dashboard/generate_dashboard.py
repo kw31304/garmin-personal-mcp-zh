@@ -765,18 +765,18 @@ PAGES: list[tuple[str, str, str, str, str]] = [
     ("sync.html", "sync", "資料完整度", "page-sync", "檢視 Garmin 與 Strava 本機快取覆蓋狀態並執行智慧同步"),
 ]
 
-PAGE_SUBTABS: dict[str, list[tuple[str, str]]] = {
+PAGE_SUBTABS: dict[str, list[tuple[str, str, str | None]]] = {
     "sport": [
-        ("sp-overview", "總覽里程碑"),
-        ("sp-trends", "趨勢圖表"),
-        ("sp-history", "歷史活動清單"),
-        ("sp-records", "運動統計與最佳"),
-        ("sp-starred", "星號路段"),
+        ("sp-overview", "總覽里程碑", "flag"),
+        ("sp-trends", "趨勢圖表", "trending-up"),
+        ("sp-history", "歷史活動清單", "list"),
+        ("sp-records", "運動統計與最佳", "trophy"),
+        ("sp-starred", "星號路段", "star"),
     ],
     "health": [
-        ("hl-sleep", "睡眠分析"),
-        ("hl-recovery", "恢復與壓力"),
-        ("hl-body", "步數與身體組成"),
+        ("hl-sleep", "睡眠分析", None),
+        ("hl-recovery", "恢復與壓力", None),
+        ("hl-body", "步數與身體組成", None),
     ],
 }
 
@@ -948,10 +948,16 @@ def generate_dashboard_bundle(
 
     for filename, page_key, title, root_id, subtitle in PAGES:
         subtabs = PAGE_SUBTABS.get(page_key, [])
-        subtabs_html = "".join(
-            f'<button class="subtab-btn{" active" if i == 0 else ""}" data-sub="{sid}">{slabel}</button>'
-            for i, (sid, slabel) in enumerate(subtabs)
-        )
+        subtab_parts: list[str] = []
+        for i, (sid, slabel, sicon) in enumerate(subtabs):
+            act_cls = " active" if i == 0 else ""
+            ico_cls = " subtab-icon" if sicon else ""
+            inner = f'<img src="icons/{sicon}.svg" alt="" class="ico">' if sicon else slabel
+            subtab_parts.append(
+                f'<button type="button" class="subtab-btn{ico_cls}{act_cls}" data-sub="{sid}" '
+                f'title="{slabel}" aria-label="{slabel}" aria-selected="{"true" if i == 0 else "false"}">{inner}</button>'
+            )
+        subtabs_html = "".join(subtab_parts)
         extra_head = ""
         script_tags = [f'<script src="{src}"></script>' for src in PAGE_SCRIPTS.get(page_key, [])]
         extra_scripts = ("\n" + "\n".join(script_tags)) if script_tags else ""
