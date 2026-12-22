@@ -27,7 +27,13 @@
   --cal-cell-bg: rgba(255, 255, 255, 0.64);
   --cal-cell-hover: rgba(255, 255, 255, 0.84);
   --cal-cell-empty: rgba(255, 255, 255, 0.14);
-  --cal-cell-selected-bg: rgba(255, 255, 255, 0.92);
+  --cal-cell-selected-bg: rgba(255, 255, 255, 0.94);
+  --cal-neon-a: #fb5607;
+  --cal-neon-b: #0284c7;
+  --cal-neon-glow-a: rgba(251, 86, 7, 0.56);
+  --cal-neon-glow-a-soft: rgba(251, 86, 7, 0.24);
+  --cal-neon-glow-b: rgba(2, 132, 199, 0.56);
+  --cal-neon-glow-b-soft: rgba(2, 132, 199, 0.24);
 
   --header-bg: rgba(98, 76, 58, 0.34);
   --header-border: rgba(255, 255, 255, 0.40);
@@ -111,6 +117,12 @@
   --cal-cell-hover: rgba(255, 255, 255, 0.13);
   --cal-cell-empty: rgba(255, 255, 255, 0.02);
   --cal-cell-selected-bg: rgba(255, 255, 255, 0.18);
+  --cal-neon-a: #ff7733;
+  --cal-neon-b: #38bdf8;
+  --cal-neon-glow-a: rgba(255, 119, 51, 0.62);
+  --cal-neon-glow-a-soft: rgba(255, 119, 51, 0.30);
+  --cal-neon-glow-b: rgba(56, 189, 248, 0.62);
+  --cal-neon-glow-b-soft: rgba(56, 189, 248, 0.30);
 
   --header-bg: rgba(34, 30, 27, 0.56);
   --header-border: rgba(255, 255, 255, 0.16);
@@ -976,7 +988,14 @@ body.mgr-open .bottom-nav {
 }
 .cal-summary strong { color: var(--text-strong); }
 
-.cal-stage, .hist-stage {
+.cal-stage {
+  position: relative;
+  overflow: hidden;
+  margin: -4px -8px -10px;
+  border-radius: 16px;
+  transition: height 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.hist-stage {
   position: relative;
   overflow: hidden;
   border-radius: 16px;
@@ -986,6 +1005,7 @@ body.mgr-open .bottom-nav {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
   gap: 7px;
+  padding: 4px 8px 10px;
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
@@ -1091,9 +1111,25 @@ body.mgr-open .bottom-nav {
   pointer-events: none;
 }
 .cal-cell.selected {
+  position: relative;
+  z-index: 2;
   background: var(--cal-cell-selected-bg);
-  border-color: var(--ink-solid);
-  box-shadow: 0 0 0 1.5px var(--ink-solid), 0 8px 20px rgba(24, 24, 27, 0.12);
+  border-color: var(--cal-neon-a);
+  box-shadow: 0 0 0 1px var(--cal-neon-a), 0 0 10px 1px var(--cal-neon-glow-a), 0 0 18px 2px var(--cal-neon-glow-a-soft);
+  animation: calNeonBreath 3s ease-in-out infinite;
+}
+@keyframes calNeonBreath {
+  0%, 100% {
+    border-color: var(--cal-neon-a);
+    box-shadow: 0 0 0 1px var(--cal-neon-a), 0 0 10px 1px var(--cal-neon-glow-a), 0 0 18px 2px var(--cal-neon-glow-a-soft);
+  }
+  50% {
+    border-color: var(--cal-neon-b);
+    box-shadow: 0 0 0 1.5px var(--cal-neon-b), 0 0 14px 2px var(--cal-neon-glow-b), 0 0 24px 3px var(--cal-neon-glow-b-soft);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cal-cell.selected { animation: none; }
 }
 .cal-cell.today .cal-day-num {
   color: var(--strava);
