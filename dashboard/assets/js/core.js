@@ -54,7 +54,11 @@
     ssSet("gs_cal_month", String(dateIso).slice(0, 7));
     ssSet("gs_cal_date", String(dateIso));
     ssSet("gs_scroll_calendar", 0);
-    location.href = "index.html";
+    if (typeof GS.navigate === "function") {
+      GS.navigate("index.html", "calendar");
+    } else {
+      location.href = "index.html";
+    }
   }
 
   const SPORT_COLORS = {

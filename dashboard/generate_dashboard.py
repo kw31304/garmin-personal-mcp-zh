@@ -953,12 +953,7 @@ def generate_dashboard_bundle(
             for i, (sid, slabel) in enumerate(subtabs)
         )
         extra_head = ""
-        script_tags: list[str] = []
-        if page_key == "sport":
-            extra_head = '\n<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="">'
-            script_tags.append('<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>')
-        for src in PAGE_SCRIPTS.get(page_key, []):
-            script_tags.append(f'<script src="{src}"></script>')
+        script_tags = [f'<script src="{src}"></script>' for src in PAGE_SCRIPTS.get(page_key, [])]
         extra_scripts = ("\n" + "\n".join(script_tags)) if script_tags else ""
         page_path = out_dir / filename
         page_path.write_text(

@@ -134,6 +134,8 @@
       if (!SYNC_BUSY && !(AUTO_SYNC && AUTO_SYNC.active)) {
         runSyncApi("/api/sync/smart", {}, "同步");
       }
+    } else if (typeof GS.navigate === "function") {
+      GS.navigate("sync.html?start_sync=1", "sync");
     } else {
       location.href = "sync.html?start_sync=1";
     }

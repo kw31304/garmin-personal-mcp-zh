@@ -936,6 +936,14 @@ class VercelCloudTests(unittest.TestCase):
                 r_datajs = client.get("/assets/data.js")
                 self.assertEqual(r_datajs.status_code, 200)
                 self.assertIn("test-maps-key-xyz", r_datajs.text)
+                etag = r_datajs.headers.get("etag")
+                self.assertTrue(etag)
+                r_datajs_304 = client.get("/assets/data.js", headers={"If-None-Match": etag})
+                self.assertEqual(r_datajs_304.status_code, 304)
+
+                r_sport = client.get("/sport.html")
+                self.assertEqual(r_sport.status_code, 200)
+                self.assertNotIn("unpkg.com/leaflet", r_sport.text)
 
                 r_status = client.get("/api/status")
                 self.assertEqual(r_status.status_code, 200)

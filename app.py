@@ -46,6 +46,16 @@ if blob_configured():
 _COOKIE_NAME = "gs_session"
 _SESSION_TTL_SEC = 30 * 86400
 _SYNC_LOCK = threading.Lock()
+_WARM_LOCK = threading.Lock()
+_WARM_CACHE: dict[str, Any] = {
+    "etag": None,
+    "payload": None,
+    "data_js_bytes": None,
+    "data_js_etag": None,
+    "meta": None,
+    "checked_at": 0.0,
+}
+_WARM_TTL_SEC = 20.0
 _LOCAL_META: dict[str, Any] = {}
 _LOCAL_PAYLOAD_CACHE: dict[str, Any] = {"data": None}
 _ALLOWED_PAGES = {
@@ -196,26 +206,79 @@ def _inject_live_runtime_fields(payload: dict[str, Any]) -> dict[str, Any]:
 
 def _read_cloud_meta(store: BlobStateStore) -> dict[str, Any]:
     if blob_configured():
-        return store.get_meta()
+        with _WARM_LOCK:
+            now = time.monotonic()
+            if _WARM_CACHE["meta"] is not None and (now - _WARM_CACHE["checked_at"]) < _WARM_TTL_SEC:
+                return dict(_WARM_CACHE["meta"])
+        meta = store.get_meta()
+        with _WARM_LOCK:
+            _WARM_CACHE["meta"] = meta
+        return dict(meta)
     return dict(_LOCAL_META)
 
 
 def _write_cloud_meta(store: BlobStateStore, meta: dict[str, Any]) -> None:
     if blob_configured():
         store.save_meta(meta)
+        with _WARM_LOCK:
+            _WARM_CACHE["meta"] = dict(meta)
+            _WARM_CACHE["checked_at"] = time.monotonic()
     else:
         _LOCAL_META.clear()
         _LOCAL_META.update(meta)
 
 
+def _build_data_js_entry(payload: dict[str, Any]) -> tuple[bytes, str]:
+    import json
+
+    raw = ("window.DASHBOARD_DATA = " + json.dumps(payload, ensure_ascii=False) + ";\n").encode("utf-8")
+    etag = f'W/"{hashlib.sha256(raw).hexdigest()[:16]}"'
+    return raw, etag
+
+
 def _load_or_init_payload(data_dir: Path, store: BlobStateStore) -> dict[str, Any]:
     if blob_configured():
+        now = time.monotonic()
+        with _WARM_LOCK:
+            if _WARM_CACHE["payload"] is not None and (now - _WARM_CACHE["checked_at"]) < _WARM_TTL_SEC:
+                return _WARM_CACHE["payload"]
+
+        remote_etag = store._head_etag("garmin-strava/payload.json.gz")
+        with _WARM_LOCK:
+            if (
+                remote_etag is not None
+                and _WARM_CACHE["payload"] is not None
+                and _WARM_CACHE["etag"] == remote_etag
+            ):
+                _WARM_CACHE["checked_at"] = time.monotonic()
+                return _WARM_CACHE["payload"]
+
         cached = store.get_payload()
         if cached is not None:
-            return _inject_live_runtime_fields(cached)
+            out = _inject_live_runtime_fields(cached)
+            raw_js, js_etag = _build_data_js_entry(out)
+            with _WARM_LOCK:
+                _WARM_CACHE.update({
+                    "etag": remote_etag,
+                    "payload": out,
+                    "data_js_bytes": raw_js,
+                    "data_js_etag": js_etag,
+                    "checked_at": time.monotonic(),
+                })
+            return out
+
         store.hydrate_data_dir(data_dir)
-        payload = build_dashboard_payload(data_dir=data_dir)
-        return _inject_live_runtime_fields(payload)
+        payload = _inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+        raw_js, js_etag = _build_data_js_entry(payload)
+        with _WARM_LOCK:
+            _WARM_CACHE.update({
+                "etag": None,
+                "payload": payload,
+                "data_js_bytes": raw_js,
+                "data_js_etag": js_etag,
+                "checked_at": time.monotonic(),
+            })
+        return payload
 
     if _LOCAL_PAYLOAD_CACHE["data"] is None:
         _LOCAL_PAYLOAD_CACHE["data"] = build_dashboard_payload(data_dir=data_dir)
@@ -227,6 +290,18 @@ def _persist_all(data_dir: Path, store: BlobStateStore, payload: dict[str, Any],
         store.save_archive(data_dir)
         store.save_payload(payload)
         store.save_meta(meta)
+        live_payload = _inject_live_runtime_fields(payload)
+        raw_js, js_etag = _build_data_js_entry(live_payload)
+        remote_etag = store._head_etag("garmin-strava/payload.json.gz")
+        with _WARM_LOCK:
+            _WARM_CACHE.update({
+                "etag": remote_etag,
+                "payload": live_payload,
+                "data_js_bytes": raw_js,
+                "data_js_etag": js_etag,
+                "meta": dict(meta),
+                "checked_at": time.monotonic(),
+            })
     else:
         _LOCAL_PAYLOAD_CACHE["data"] = payload
         _LOCAL_META.clear()
@@ -507,7 +582,7 @@ def icon_asset(icon_name: str):
 def app_js(request: Request):
     if denied := _auth_guard(request, is_html=False):
         return denied
-    return FileResponse(_DASH_DIR / "assets" / "app.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "private, no-cache"})
+    return FileResponse(_DASH_DIR / "assets" / "app.js", media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "private, max-age=300"})
 
 
 @app.get("/assets/js/{js_name}")
@@ -518,20 +593,30 @@ def module_js(js_name: str, request: Request):
     target = (js_dir / js_name).resolve()
     if not target.is_relative_to(js_dir) or target.suffix != ".js" or not target.is_file():
         return JSONResponse({"error": "Not found"}, status_code=404)
-    return FileResponse(target, media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "private, no-cache"})
+    return FileResponse(target, media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "private, max-age=300"})
 
 
 @app.get("/assets/data.js")
 def dynamic_data_js(request: Request):
     if denied := _auth_guard(request, is_html=False):
         return denied
-    import json
-
     store = _get_store()
     data_dir = _cloud_data_dir()
     payload = _load_or_init_payload(data_dir, store)
-    body = "window.DASHBOARD_DATA = " + json.dumps(payload, ensure_ascii=False) + ";\n"
-    return Response(content=body, media_type="application/javascript; charset=utf-8", headers={"Cache-Control": "private, no-store"})
+    with _WARM_LOCK:
+        cached_bytes = _WARM_CACHE.get("data_js_bytes") if blob_configured() else None
+        cached_etag = _WARM_CACHE.get("data_js_etag") if blob_configured() else None
+    if cached_bytes is not None and cached_etag is not None:
+        raw_js, etag = cached_bytes, cached_etag
+    else:
+        raw_js, etag = _build_data_js_entry(payload)
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag, "Cache-Control": "private, no-cache"})
+    return Response(
+        content=raw_js,
+        media_type="application/javascript; charset=utf-8",
+        headers={"ETag": etag, "Cache-Control": "private, no-cache"},
+    )
 
 
 @app.get("/api/status")
@@ -649,4 +734,4 @@ def dashboard_page(request: Request, page_name: str = "index.html"):
         return HTMLResponse("Not Found", status_code=404)
     if denied := _auth_guard(request, is_html=True):
         return denied
-    return FileResponse(_DASH_DIR / filename, media_type="text/html; charset=utf-8", headers={"Cache-Control": "private, no-cache"})
+    return FileResponse(_DASH_DIR / filename, media_type="text/html; charset=utf-8", headers={"Cache-Control": "private, max-age=60"})

@@ -652,17 +652,52 @@
       return true;
     };
 
+    let _leafletPromise = null;
+    const ensureLeaflet = () => {
+      if (window.L) return Promise.resolve(true);
+      if (_leafletPromise) return _leafletPromise;
+      if (!document.head || typeof document.createElement !== "function") return Promise.resolve(false);
+      _leafletPromise = new Promise(resolve => {
+        if (!document.querySelector('link[data-gs-leaflet="1"]')) {
+          const lnk = document.createElement("link");
+          lnk.rel = "stylesheet";
+          lnk.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+          lnk.crossOrigin = "";
+          lnk.dataset.gsLeaflet = "1";
+          document.head.appendChild(lnk);
+        }
+        const sc = document.createElement("script");
+        sc.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+        sc.crossOrigin = "";
+        sc.async = true;
+        sc.onload = () => resolve(Boolean(window.L));
+        sc.onerror = () => resolve(false);
+        document.head.appendChild(sc);
+      });
+      return _leafletPromise;
+    };
+
+    const mountLeafletFallback = () => {
+      if (window.L) {
+        initLeafletStreetMap();
+        return;
+      }
+      ensureLeaflet().then(loaded => {
+        if (typeof isStillActive === "function" && !isStillActive()) return;
+        if (loaded) initLeafletStreetMap();
+      });
+    };
+
     if (useGoogle) {
       ensureGoogleMaps(googleKey).then(ok => {
         if (typeof isStillActive === "function" && !isStillActive()) return;
         if (ok && initGoogleStreetMap()) return;
         const lbl = detailBox.querySelector("#seg-map-provider-lbl");
         if (lbl) lbl.textContent = "街道地圖";
-        initLeafletStreetMap();
+        mountLeafletFallback();
       });
-    } else if (typeof window.L !== "undefined") {
-      initLeafletStreetMap();
     } else {
+      mountLeafletFallback();
       const onToggle = () => {
         ssSet("gs_seg_map_open", mapDet.open ? "1" : "0");
         syncMapGridState();

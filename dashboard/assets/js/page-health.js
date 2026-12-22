@@ -310,7 +310,11 @@
           ssSet("gs_hist_q", dIso);
           ssSet("gs_hist_page", "1");
           ssSet("gs_scroll_sport_sp-history", 0);
-          location.href = "sport.html";
+          if (typeof GS.navigate === "function") {
+            GS.navigate("sport.html", "sport");
+          } else {
+            location.href = "sport.html";
+          }
         });
       };
 

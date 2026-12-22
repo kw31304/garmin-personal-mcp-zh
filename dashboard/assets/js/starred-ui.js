@@ -641,6 +641,12 @@
     });
 
     refreshStarredWorkspace({ rebuildMgr: true, rebuildQuick: true });
+    GS.cleanupActivePage = () => {
+      if (activeMapCleanup) {
+        activeMapCleanup();
+        activeMapCleanup = null;
+      }
+    };
   }
 
   GS.starred = { mount: mountStarredWorkspace };
