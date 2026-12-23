@@ -246,14 +246,19 @@
       ));
     };
 
-    const atTop = () => {
+    const atTop = target => {
       const shell = document.getElementById("app-shell");
-      return core.getDocScrollY() <= 2 && (!shell || shell.scrollTop <= 2);
+      if (core.getDocScrollY() > 2 || (shell && shell.scrollTop > 2)) return false;
+      if (target && target.closest) {
+        const calScroll = target.closest(".cal-bottom-scroll");
+        if (calScroll && calScroll.scrollTop > 2) return false;
+      }
+      return true;
     };
 
     window.addEventListener("touchstart", e => {
       if (refreshing || !e.touches || e.touches.length !== 1) return;
-      if (!atTop() || shouldIgnore(e.target)) return;
+      if (!atTop(e.target) || shouldIgnore(e.target)) return;
       startX = e.touches[0].clientX;
       startY = e.touches[0].clientY;
       tracking = true;
@@ -267,7 +272,7 @@
       const dy = e.touches[0].clientY - startY;
 
       if (!engaged) {
-        if (dy < -4 || !atTop() || (Math.abs(dx) > 10 && Math.abs(dx) > dy * 0.85)) {
+        if (dy < -4 || !atTop(e.target) || (Math.abs(dx) > 10 && Math.abs(dx) > dy * 0.85)) {
           tracking = false;
           return;
         }
@@ -358,6 +363,10 @@
         }
         e.preventDefault();
         if (navKey === activePageKey) {
+          const calScroll = document.getElementById("cal-bottom-scroll");
+          if (calScroll && typeof calScroll.scrollTo === "function") {
+            try { calScroll.scrollTo({ top: 0, behavior: "smooth" }); } catch (_) { calScroll.scrollTop = 0; }
+          }
           core.setDocScrollY(0, true);
           core.saveScrollNow(activePageKey);
           return;

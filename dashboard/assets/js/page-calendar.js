@@ -342,32 +342,36 @@
 
     el.innerHTML = `
       <div class="cal-ios-shell">
-        <div class="cal-toolbar">
-          <select class="cal-month-sel" id="cal-month-sel" aria-label="切換月份">${monthOpts}</select>
-          <div class="cal-nav">
-            <button class="cal-nav-pill" id="cal-latest" type="button">最新</button>
-            <button class="cal-nav-circle" id="cal-prev" type="button" ${curIdx >= months.length - 1 ? "disabled" : ""} aria-label="上個月">${ico("chevron-left")}</button>
-            <button class="cal-nav-circle" id="cal-next" type="button" ${curIdx <= 0 ? "disabled" : ""} aria-label="下個月">${ico("chevron-right")}</button>
+        <div class="cal-pinned-top">
+          <div class="cal-toolbar">
+            <select class="cal-month-sel" id="cal-month-sel" aria-label="切換月份">${monthOpts}</select>
+            <div class="cal-nav">
+              <button class="cal-nav-pill" id="cal-latest" type="button">最新</button>
+              <button class="cal-nav-circle" id="cal-prev" type="button" ${curIdx >= months.length - 1 ? "disabled" : ""} aria-label="上個月">${ico("chevron-left")}</button>
+              <button class="cal-nav-circle" id="cal-next" type="button" ${curIdx <= 0 ? "disabled" : ""} aria-label="下個月">${ico("chevron-right")}</button>
+            </div>
+          </div>
+
+          <div class="cal-stage" id="cal-stage">
+            ${outHtml}
+            <div class="cal-grid${enterCls}" id="cal-grid-active" style="${enterStyle}">${dowHeaders}${cellsHtml}</div>
+            <div class="cal-swipe-badge" id="cal-swipe-badge"></div>
           </div>
         </div>
 
-        <div class="cal-stage" id="cal-stage">
-          ${outHtml}
-          <div class="cal-grid${enterCls}" id="cal-grid-active" style="${enterStyle}">${dowHeaders}${cellsHtml}</div>
-          <div class="cal-swipe-badge" id="cal-swipe-badge"></div>
-        </div>
+        <div class="cal-bottom-scroll" id="cal-bottom-scroll">
+          <div class="cal-day-section${fadeCls}" id="cal-day-section">${buildDayListHtml(CAL_SELECTED_DATE)}</div>
 
-        <div class="cal-day-section${fadeCls}" id="cal-day-section">${buildDayListHtml(CAL_SELECTED_DATE)}</div>
-
-        <div class="cal-summary${fadeCls}" id="cal-month-summary">
-          <div class="cal-summary-title">${esc(CAL_MONTH.replace("-", " 年 ") + " 月")} 摘要</div>
-          <div class="cal-summary-row">
-            <span class="cal-sum-tag" style="color:var(--strava)">運動</span>
-            <span><strong>${mActs} 次</strong> · ${(mSec / 3600).toFixed(1)} 小時 · ${mKm.toFixed(1)} km · 爬升 ${Math.round(mElev).toLocaleString()} m${mStravaCal > 0 ? ` · 活動消耗 ${Math.round(mStravaCal).toLocaleString()} kcal` : ""}</span>
-          </div>
-          <div class="cal-summary-row">
-            <span class="cal-sum-tag" style="color:var(--garmin)">健康月均</span>
-            <span>睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} · HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} · 靜心 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} · 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} · 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）` : "—"}${mEpocDays > 0 ? ` · 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
+          <div class="cal-summary${fadeCls}" id="cal-month-summary">
+            <div class="cal-summary-title">${esc(CAL_MONTH.replace("-", " 年 ") + " 月")} 摘要</div>
+            <div class="cal-summary-row">
+              <span class="cal-sum-tag" style="color:var(--strava)">運動</span>
+              <span><strong>${mActs} 次</strong> · ${(mSec / 3600).toFixed(1)} 小時 · ${mKm.toFixed(1)} km · 爬升 ${Math.round(mElev).toLocaleString()} m${mStravaCal > 0 ? ` · 活動消耗 ${Math.round(mStravaCal).toLocaleString()} kcal` : ""}</span>
+            </div>
+            <div class="cal-summary-row">
+              <span class="cal-sum-tag" style="color:var(--garmin)">健康月均</span>
+              <span>睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} · HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} · 靜心 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} · 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} · 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）` : "—"}${mEpocDays > 0 ? ` · 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
+            </div>
           </div>
         </div>
       </div>
@@ -378,6 +382,7 @@
     const swipeBadge = el.querySelector("#cal-swipe-badge");
     finishStageTransition(calStage, calGrid, anim, ".cal-grid-out");
 
+    const bottomScroll = el.querySelector("#cal-bottom-scroll");
     const daySection = el.querySelector("#cal-day-section");
     if (daySection) {
       daySection.addEventListener("click", e => {
@@ -401,6 +406,7 @@
         c.classList.toggle("selected", c.dataset.date === dIso);
       });
       if (daySection) daySection.innerHTML = buildDayListHtml(dIso);
+      if (bottomScroll) bottomScroll.scrollTop = 0;
     };
 
     const goMonth = (deltaIdx, dragMeta) => {
