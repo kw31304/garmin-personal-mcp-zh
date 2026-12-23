@@ -1166,7 +1166,77 @@ body[data-page="calendar"] .cal-cell {
 .cal-summary strong { color: var(--text-strong); }
 
 .cal-modal-dialog {
+  position: relative;
   width: min(560px, 100%);
+  touch-action: pan-y;
+}
+.cal-modal-grabber {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 2px;
+  cursor: grab;
+  touch-action: none;
+}
+.cal-modal-grabber span {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+.cal-modal-slide-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  will-change: transform, opacity;
+}
+.cal-modal-slide-wrap.cal-enter {
+  animation: calSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cal-modal-slide-wrap .mgr-modal-head {
+  padding-top: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+.cal-modal-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cal-modal-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cal-modal-dot {
+  position: relative;
+  appearance: none;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: width 0.18s ease, background-color 0.18s ease;
+}
+.cal-modal-dot::after {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
+}
+.cal-modal-dot.active {
+  width: 20px;
+  background: var(--ink-solid);
+}
+.cal-modal-pager-meta {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
 }
 .cal-modal-badges {
   display: inline-flex;
