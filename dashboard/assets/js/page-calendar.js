@@ -1,7 +1,7 @@
-/* Page 1: Training Calendar (2-Column Spatial Glass Layout) */
+/* Page 1: Training Calendar (iOS-Style Unified Flow + Detail Modal) */
 (() => {
   const GS = (window.GS = window.GS || {});
-  const { DATA, ssGet, ssSet, esc, ico, sportColor, actLink, fitLink, fmtTeLabel } = GS.core;
+  const { DATA, ssGet, ssSet, esc, ico, sportColor, fmtTeLabel } = GS.core;
   const { buildStageAnimMeta, finishStageTransition, bindHorizontalSwipe } = GS.swipe;
 
   let CAL_MONTH = ssGet("gs_cal_month");
@@ -29,7 +29,21 @@
     return out.reverse();
   }
 
+  let ACTIVE_MODAL_CLEANUP = null;
+
+  function closeCalModal() {
+    if (typeof ACTIVE_MODAL_CLEANUP === "function") {
+      const fn = ACTIVE_MODAL_CLEANUP;
+      ACTIVE_MODAL_CLEANUP = null;
+      fn();
+    }
+    const existing = document.getElementById("cal-act-modal");
+    if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+  }
+
   function renderCalendarPage(anim) {
+    closeCalModal();
+    GS.cleanupActivePage = closeCalModal;
     const el = document.getElementById("page-calendar");
     if (!el) return;
     const ssM = ssGet("gs_cal_month");
@@ -124,35 +138,11 @@
         </div>`;
     }
 
-    function buildDetailHtml(dIso) {
-      const selActs = actsByDate[dIso] || [];
-      const selHealth = healthByDate[dIso] || null;
-      const selObj = new Date(dIso + "T00:00:00");
-      const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
-      const selTitle = `${dIso}（週${weekdays[selObj.getDay()]}）`;
-      const isToday = dIso === todayIso;
-
-      const selActsHtml = selActs.length
-        ? selActs.map(a => `
-            <div class="cal-act-item">
-              <div class="act-card-top">
-                <span class="badge badge-strava">${esc(a.type)}</span>
-                <span style="font-size:0.76rem;color:var(--muted)">${esc((a.start_date_local || "").slice(11, 16))}</span>
-              </div>
-              <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
-              <div class="act-card-metrics">
-                <div>距離<strong>${a.distance_km} km</strong></div>
-                <div>時間<strong>${esc(a.moving_time)}</strong></div>
-                <div>爬升<strong>${a.elevation_gain_m} m</strong></div>
-                <div>均心<strong>${a.avg_hr ? Math.round(a.avg_hr) + " bpm" : "—"}</strong></div>
-                <div>均功<strong>${a.avg_watts ? Math.round(a.avg_watts) + " W" : "—"}</strong></div>
-                <div>均速<strong>${a.avg_speed_kmh ? a.avg_speed_kmh + " km/h" : "—"}</strong></div>
-                <div>卡路里<strong>${a.calories !== null && a.calories !== undefined ? `${Number(a.calories).toLocaleString()} kcal` : (a.kilojoules ? `${Math.round(a.kilojoules).toLocaleString()} kJ` : "—")}</strong></div>
-              </div>
-            </div>`).join("")
-        : `<div class="empty-note" style="padding:8px 0">當日無 Strava 運動紀錄（休息日）</div>`;
-
-      const selHealthHtml = selHealth ? `
+    function buildHealthChipsHtml(selHealth) {
+      if (!selHealth) {
+        return `<div class="cal-event-empty">當日無 Garmin 健康紀錄</div>`;
+      }
+      return `
         <div class="health-chips">
           <div class="health-chip">睡眠時長<strong>${selHealth.sl_h !== undefined ? `${selHealth.sl_h} hr` : "—"}</strong></div>
           <div class="health-chip">睡眠分數<strong>${selHealth.sl_sc !== undefined ? `${selHealth.sl_sc} 分` : "—"}</strong></div>
@@ -168,62 +158,218 @@
           <div class="health-chip">EPOC 負荷<strong>${selHealth.epoc !== undefined ? selHealth.epoc : "—"}</strong></div>
           <div class="health-chip">有氧／無氧效益<strong>${selHealth.aero_te !== undefined ? `${selHealth.aero_te} / ${selHealth.anaero_te ?? "—"}${selHealth.te_lbl ? `（${esc(fmtTeLabel(selHealth.te_lbl))}）` : ""}` : "—"}</strong></div>
           <div class="health-chip">體重 / VO2<strong>${selHealth.wt !== undefined ? `${selHealth.wt} kg` : "—"} / ${selHealth.vo2 !== undefined ? selHealth.vo2 : "—"}</strong></div>
-        </div>` : `<div class="empty-note" style="padding:8px 0">當日無 Garmin 健康紀錄</div>`;
+        </div>`;
+    }
+
+    function formatDayTitle(dIso) {
+      const selObj = new Date(dIso + "T00:00:00");
+      const weekdays = ["日", "一", "二", "三", "四", "五", "六"];
+      return `${dIso}（週${weekdays[selObj.getDay()]}）`;
+    }
+
+    function buildDayListHtml(dIso) {
+      const selActs = actsByDate[dIso] || [];
+      const selHealth = healthByDate[dIso] || null;
+      const selTitle = formatDayTitle(dIso);
+      const isToday = dIso === todayIso;
+
+      const healthRowHtml = selHealth
+        ? `<button type="button" class="cal-event-row" data-open-health="${esc(dIso)}" aria-label="查看當日 Garmin 健康數據">
+            <span class="cal-event-bar" style="background:var(--garmin)"></span>
+            <span class="cal-event-name">Garmin 健康數據</span>
+            <span class="cal-event-meta">
+              <span class="cal-event-time">整日</span>
+              <span class="cal-event-chev" aria-hidden="true">${ico("chevron-right", "ico ico-sm")}</span>
+            </span>
+          </button>`
+        : "";
+
+      const actRowsHtml = selActs.map((a, idx) => {
+        const t = (a.start_date_local || "").slice(11, 16);
+        const metaRight = t || a.type || "";
+        return `
+          <button type="button" class="cal-event-row" data-act-idx="${idx}" data-date="${esc(dIso)}">
+            <span class="cal-event-bar" style="background:${sportColor(a.type)}"></span>
+            <span class="cal-event-name">${esc(a.name || a.type || "未命名活動")}</span>
+            <span class="cal-event-meta">
+              <span class="cal-event-time">${esc(metaRight)}</span>
+              <span class="cal-event-chev" aria-hidden="true">${ico("chevron-right", "ico ico-sm")}</span>
+            </span>
+          </button>`;
+      }).join("");
+
+      const emptyActNote = !selActs.length
+        ? `<div class="cal-event-empty">${selHealth ? "本日無 Strava 運動紀錄（休息日）" : "當日無運動與健康紀錄"}</div>`
+        : "";
+
+      const listBlock = (healthRowHtml || actRowsHtml)
+        ? `<div class="cal-event-list">${healthRowHtml}${actRowsHtml}</div>${emptyActNote}`
+        : emptyActNote;
 
       return `
-        <div class="card">
-          <div class="cal-side-head">
-            <div>
-              <div class="cal-side-title">${esc(selTitle)}</div>
-              <div class="cal-side-sub">${selActs.length ? `${selActs.length} 筆 Strava 運動紀錄` : "本日無運動紀錄"}</div>
-            </div>
-            <span class="badge ${isToday ? "badge-today" : ""}">${isToday ? "今日" : "已選取"}</span>
+        <div class="cal-day-bar">
+          <div class="cal-day-bar-left">
+            <span class="cal-day-bar-title">${esc(selTitle)}</span>
+            ${isToday ? '<span class="badge badge-today">今日</span>' : ""}
+            <span class="cal-day-count">${selActs.length ? `${selActs.length} 筆活動` : "無活動"}</span>
           </div>
-          ${selActsHtml}
         </div>
-        <div class="card">
-          <div class="cal-side-head" style="margin-bottom:10px">
-            <div>
-              <div class="cal-side-title" style="font-size:0.98rem">Garmin 健康與恢復</div>
-              <div class="cal-side-sub">睡眠 · HRV · 熱量 · EPOC 負荷</div>
+        ${listBlock}`;
+    }
+
+    function openDetailModal(mode, dIso, actIdx = 0) {
+      closeCalModal();
+      const selActs = actsByDate[dIso] || [];
+      const selHealth = healthByDate[dIso] || null;
+      const selTitle = formatDayTitle(dIso);
+      const act = selActs[actIdx] || null;
+      if (mode === "activity" && !act) return;
+
+      const backdrop = document.createElement("div");
+      backdrop.className = "mgr-modal-backdrop";
+      backdrop.id = "cal-act-modal";
+      backdrop.setAttribute("role", "dialog");
+      backdrop.setAttribute("aria-modal", "true");
+
+      let headHtml = "";
+      let bodyHtml = "";
+
+      if (mode === "activity" && act) {
+        const startTime = (act.start_date_local || "").slice(11, 16);
+        const calText = act.calories !== null && act.calories !== undefined
+          ? `${Number(act.calories).toLocaleString()} kcal`
+          : (act.kilojoules ? `${Math.round(act.kilojoules).toLocaleString()} kJ` : "—");
+        const stravaHref = act.url || (act.activity_id ? `https://www.strava.com/activities/${act.activity_id}` : "");
+        const fitHref = act.export_original_url || (act.activity_id ? `https://www.strava.com/activities/${act.activity_id}/export_original` : "");
+
+        headHtml = `
+          <div class="mgr-head">
+            <div class="cal-modal-badges">
+              <span class="badge badge-strava" style="border-left:3px solid ${sportColor(act.type)}">${esc(act.type)}</span>
+              <span class="cal-modal-date">${esc(selTitle)}${startTime ? ` ${esc(startTime)}` : ""}</span>
             </div>
+            <button type="button" class="cal-modal-pill cal-modal-close" data-cal-modal-close aria-label="關閉視窗" title="關閉">${ico("x", "ico")}</button>
           </div>
-          ${selHealthHtml}
+          <h3 class="cal-modal-title">${esc(act.name || act.type || "運動詳情")}</h3>`;
+
+        const quickHealthHtml = selHealth ? `
+          <div class="cal-modal-health-strip">
+            <div class="cal-modal-health-head">
+              <span>當日 Garmin 健康快照</span>
+              <button type="button" class="cal-health-pill" data-switch-health="${esc(dIso)}">完整指標 ${ico("chevron-right", "ico ico-sm")}</button>
+            </div>
+            <div class="cal-modal-health-inline">
+              <span>睡眠 <strong>${selHealth.sl_h !== undefined ? `${selHealth.sl_h} hr` : "—"}</strong></span>
+              <span>HRV <strong>${selHealth.hrv !== undefined ? `${selHealth.hrv} ms` : "—"}</strong></span>
+              <span>靜心 <strong>${selHealth.rhr !== undefined ? `${selHealth.rhr} bpm` : "—"}</strong></span>
+              <span>總熱量 <strong>${selHealth.cal_tot !== undefined ? `${selHealth.cal_tot.toLocaleString()} kcal` : "—"}</strong></span>
+              ${selHealth.epoc !== undefined ? `<span>EPOC <strong>${selHealth.epoc}</strong></span>` : ""}
+            </div>
+          </div>` : "";
+
+        bodyHtml = `
+          <div class="cal-modal-grid">
+            <div class="health-chip">距離<strong>${act.distance_km} km</strong></div>
+            <div class="health-chip">時間<strong>${esc(act.moving_time)}</strong></div>
+            <div class="health-chip">總爬升<strong>${act.elevation_gain_m} m</strong></div>
+            <div class="health-chip">平均心率<strong>${act.avg_hr ? Math.round(act.avg_hr) + " bpm" : "—"}</strong></div>
+            <div class="health-chip">平均功率<strong>${act.avg_watts ? Math.round(act.avg_watts) + " W" : "—"}</strong></div>
+            <div class="health-chip">平均速度<strong>${act.avg_speed_kmh ? act.avg_speed_kmh + " km/h" : "—"}</strong></div>
+            <div class="health-chip">卡路里<strong>${calText}</strong></div>
+          </div>
+          ${(stravaHref || fitHref) ? `
+            <div class="cal-modal-actions">
+              ${stravaHref ? `<a class="cal-modal-action-link primary" href="${esc(stravaHref)}" target="_blank" rel="noopener noreferrer">${ico("external-link", "ico ico-sm")} 在 Strava 開啟</a>` : ""}
+              ${fitHref ? `<a class="cal-modal-action-link" href="${esc(fitHref)}" target="_blank" rel="noopener noreferrer" title="從 Strava 下載原始 .fit 檔（需登入 Strava）">${ico("download", "ico ico-sm")} 下載 .fit 原始檔</a>` : ""}
+            </div>` : ""}
+          ${quickHealthHtml}`;
+      } else {
+        headHtml = `
+          <div class="mgr-head">
+            <div class="cal-modal-badges">
+              <span class="badge badge-garmin">Garmin 健康與恢復</span>
+              <span class="cal-modal-date">${esc(selTitle)}</span>
+            </div>
+            <button type="button" class="cal-modal-pill cal-modal-close" data-cal-modal-close aria-label="關閉視窗" title="關閉">${ico("x", "ico")}</button>
+          </div>
+          <h3 class="cal-modal-title">每日睡眠 · HRV · 熱量 · EPOC 負荷</h3>`;
+
+        const actBackChips = selActs.length ? `
+          <div class="cal-modal-health-strip">
+            <div class="cal-modal-health-head"><span>當日運動紀錄</span></div>
+            <div class="cal-modal-act-pills">
+              ${selActs.map((a, idx) => `<button type="button" class="cal-modal-pill" data-switch-act="${idx}"><span class="cal-dot" style="background:${sportColor(a.type)}"></span> ${esc(a.name || a.type)}</button>`).join("")}
+            </div>
+          </div>` : "";
+
+        bodyHtml = `${buildHealthChipsHtml(selHealth)}${actBackChips}`;
+      }
+
+      backdrop.innerHTML = `
+        <div class="mgr-modal-dialog cal-modal-dialog">
+          <div class="mgr-modal-head">${headHtml}</div>
+          <div class="mgr-modal-body">${bodyHtml}</div>
         </div>`;
+
+      document.body.appendChild(backdrop);
+
+      const onKeyDown = e => {
+        if (e.key === "Escape") closeCalModal();
+      };
+      document.addEventListener("keydown", onKeyDown);
+      ACTIVE_MODAL_CLEANUP = () => {
+        document.removeEventListener("keydown", onKeyDown);
+      };
+
+      backdrop.addEventListener("click", e => {
+        if (e.target === backdrop || e.target.closest("[data-cal-modal-close]")) {
+          closeCalModal();
+          return;
+        }
+        const swHealth = e.target.closest("[data-switch-health]");
+        if (swHealth) {
+          openDetailModal("health", swHealth.dataset.switchHealth, 0);
+          return;
+        }
+        const swAct = e.target.closest("[data-switch-act]");
+        if (swAct) {
+          openDetailModal("activity", dIso, Number(swAct.dataset.switchAct || 0));
+        }
+      });
     }
 
     const { enterStyle, enterCls, fadeCls, outHtml } = buildStageAnimMeta(anim, "cal-grid cal-grid-out");
 
     el.innerHTML = `
-      <div class="cal-layout">
-        <div class="card">
-          <div class="cal-toolbar">
-            <div class="cal-month-group">
-              <select class="cal-month-sel" id="cal-month-sel" aria-label="切換月份">${monthOpts}</select>
-              <div class="cal-month-meta">
-                <span><strong style="color:var(--strava)">${mActs} 次</strong> · ${(mSec / 3600).toFixed(1)} 小時 · ${mKm.toFixed(1)} km · 爬升 ${Math.round(mElev).toLocaleString()} m</span>
-                ${mStravaCal > 0 ? `<span>活動消耗 ${Math.round(mStravaCal).toLocaleString()} kcal</span>` : ""}
-              </div>
-            </div>
-            <div class="cal-nav">
-              <button class="cal-nav-pill" id="cal-latest" type="button">最新</button>
-              <button class="cal-nav-circle" id="cal-prev" type="button" ${curIdx >= months.length - 1 ? "disabled" : ""} aria-label="上個月">${ico("chevron-left")}</button>
-              <button class="cal-nav-circle" id="cal-next" type="button" ${curIdx <= 0 ? "disabled" : ""} aria-label="下個月">${ico("chevron-right")}</button>
-            </div>
-          </div>
-
-          <div class="cal-stage" id="cal-stage">
-            ${outHtml}
-            <div class="cal-grid${enterCls}" id="cal-grid-active" style="${enterStyle}">${dowHeaders}${cellsHtml}</div>
-            <div class="cal-swipe-badge" id="cal-swipe-badge"></div>
-          </div>
-
-          <div class="cal-summary${fadeCls}">
-            <span><strong style="color:var(--garmin)">Garmin 月均</strong>：睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} ｜ HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} ｜ 靜止心率 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} ｜ 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} ｜ 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）` : "—"}${mEpocDays > 0 ? ` ｜ 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
+      <div class="cal-ios-shell">
+        <div class="cal-toolbar">
+          <select class="cal-month-sel" id="cal-month-sel" aria-label="切換月份">${monthOpts}</select>
+          <div class="cal-nav">
+            <button class="cal-nav-pill" id="cal-latest" type="button">最新</button>
+            <button class="cal-nav-circle" id="cal-prev" type="button" ${curIdx >= months.length - 1 ? "disabled" : ""} aria-label="上個月">${ico("chevron-left")}</button>
+            <button class="cal-nav-circle" id="cal-next" type="button" ${curIdx <= 0 ? "disabled" : ""} aria-label="下個月">${ico("chevron-right")}</button>
           </div>
         </div>
 
-        <div class="cal-side-col${fadeCls}" id="cal-detail">${buildDetailHtml(CAL_SELECTED_DATE)}</div>
+        <div class="cal-stage" id="cal-stage">
+          ${outHtml}
+          <div class="cal-grid${enterCls}" id="cal-grid-active" style="${enterStyle}">${dowHeaders}${cellsHtml}</div>
+          <div class="cal-swipe-badge" id="cal-swipe-badge"></div>
+        </div>
+
+        <div class="cal-day-section${fadeCls}" id="cal-day-section">${buildDayListHtml(CAL_SELECTED_DATE)}</div>
+
+        <div class="cal-summary${fadeCls}" id="cal-month-summary">
+          <div class="cal-summary-title">${esc(CAL_MONTH.replace("-", " 年 ") + " 月")} 摘要</div>
+          <div class="cal-summary-row">
+            <span class="cal-sum-tag" style="color:var(--strava)">運動</span>
+            <span><strong>${mActs} 次</strong> · ${(mSec / 3600).toFixed(1)} 小時 · ${mKm.toFixed(1)} km · 爬升 ${Math.round(mElev).toLocaleString()} m${mStravaCal > 0 ? ` · 活動消耗 ${Math.round(mStravaCal).toLocaleString()} kcal` : ""}</span>
+          </div>
+          <div class="cal-summary-row">
+            <span class="cal-sum-tag" style="color:var(--garmin)">健康月均</span>
+            <span>睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} · HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} · 靜心 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} · 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} · 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）` : "—"}${mEpocDays > 0 ? ` · 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
+          </div>
+        </div>
       </div>
     `;
 
@@ -232,6 +378,21 @@
     const swipeBadge = el.querySelector("#cal-swipe-badge");
     finishStageTransition(calStage, calGrid, anim, ".cal-grid-out");
 
+    const daySection = el.querySelector("#cal-day-section");
+    if (daySection) {
+      daySection.addEventListener("click", e => {
+        const row = e.target.closest(".cal-event-row[data-act-idx]");
+        if (row) {
+          openDetailModal("activity", row.dataset.date || CAL_SELECTED_DATE, Number(row.dataset.actIdx || 0));
+          return;
+        }
+        const hBtn = e.target.closest("[data-open-health]");
+        if (hBtn) {
+          openDetailModal("health", hBtn.dataset.openHealth || CAL_SELECTED_DATE, 0);
+        }
+      });
+    }
+
     const selectDateInPlace = dIso => {
       if (!dIso || dIso === CAL_SELECTED_DATE) return;
       CAL_SELECTED_DATE = dIso;
@@ -239,8 +400,7 @@
       el.querySelectorAll(".cal-cell[data-date]").forEach(c => {
         c.classList.toggle("selected", c.dataset.date === dIso);
       });
-      const detailEl = el.querySelector("#cal-detail");
-      if (detailEl) detailEl.innerHTML = buildDetailHtml(dIso);
+      if (daySection) daySection.innerHTML = buildDayListHtml(dIso);
     };
 
     const goMonth = (deltaIdx, dragMeta) => {
