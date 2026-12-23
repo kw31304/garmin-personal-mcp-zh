@@ -47,6 +47,7 @@ _COOKIE_NAME = "gs_session"
 _SESSION_TTL_SEC = 30 * 86400
 _SYNC_LOCK = threading.Lock()
 _WARM_LOCK = threading.Lock()
+_UPGRADE_LOCK = threading.Lock()
 _WARM_CACHE: dict[str, Any] = {
     "etag": None,
     "payload": None,
@@ -236,6 +237,28 @@ def _build_data_js_entry(payload: dict[str, Any]) -> tuple[bytes, str]:
     return raw, etag
 
 
+def _upgrade_payload_if_needed(data_dir: Path, store: BlobStateStore, cached: dict[str, Any]) -> tuple[dict[str, Any], str | None]:
+    """Rebuild and persist Blob payload once when an older cached payload lacks location enrichment."""
+    strava_part = cached.get("strava") or {}
+    if strava_part.get("geo_enriched") == 2 or int(strava_part.get("total_activities") or 0) <= 0:
+        return cached, None
+    with _UPGRADE_LOCK:
+        latest = store.get_payload() or cached
+        latest_strava = latest.get("strava") or {}
+        if latest_strava.get("geo_enriched") == 2:
+            return latest, store._head_etag("garmin-strava/payload.json.gz")
+        try:
+            store.hydrate_data_dir(data_dir)
+            if (data_dir / "strava" / "activities_index.json").is_file():
+                upgraded = build_dashboard_payload(data_dir=data_dir)
+                store.save_archive(data_dir)
+                store.save_payload(upgraded)
+                return upgraded, store._head_etag("garmin-strava/payload.json.gz")
+        except Exception:
+            pass
+        return latest, None
+
+
 def _load_or_init_payload(data_dir: Path, store: BlobStateStore) -> dict[str, Any]:
     if blob_configured():
         now = time.monotonic()
@@ -255,6 +278,9 @@ def _load_or_init_payload(data_dir: Path, store: BlobStateStore) -> dict[str, An
 
         cached = store.get_payload()
         if cached is not None:
+            cached, upgraded_etag = _upgrade_payload_if_needed(data_dir, store, cached)
+            if upgraded_etag is not None:
+                remote_etag = upgraded_etag
             out = _inject_live_runtime_fields(cached)
             raw_js, js_etag = _build_data_js_entry(out)
             with _WARM_LOCK:

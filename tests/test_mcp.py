@@ -1077,6 +1077,74 @@ class VercelCloudTests(unittest.TestCase):
                 cached_map = geocoder.resolve_activity_locations(acts, data_dir, allow_fetch=True)
             self.assertEqual(cached_map, loc_map)
 
+    def test_cloud_payload_auto_upgrades_stale_blob_without_geo(self):
+        import json
+        import sys
+        from garmin_personal_mcp import geocoder
+
+        root_dir = Path(__file__).resolve().parents[1]
+        if str(root_dir) not in sys.path:
+            sys.path.insert(0, str(root_dir))
+        import app as cloud_app
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            strava_dir = data_dir / "strava"
+            strava_dir.mkdir(parents=True, exist_ok=True)
+            (strava_dir / "activities_index.json").write_text(
+                json.dumps({
+                    "activities": {
+                        "21366189414": {
+                            "id": 21366189414,
+                            "name": "華城夜騎",
+                            "type": "Ride",
+                            "sport_type": "Ride",
+                            "trainer": False,
+                            "start_date": "2026-12-16T11:56:27Z",
+                            "start_date_local": "2026-12-16T19:56:27Z",
+                            "distance": 21910.0,
+                            "moving_time": 3792,
+                            "elapsed_time": 3900,
+                            "total_elevation_gain": 488.0,
+                            "start_latlng": [24.9593, 121.509874],
+                        }
+                    }
+                }, ensure_ascii=False),
+                encoding="utf-8",
+            )
+
+            stale_payload = {
+                "strava": {"total_activities": 1, "calendar_by_date": {"2026-12-16": [{"activity_id": "21366189414", "name": "華城夜騎"}]}},
+                "garmin": {},
+                "completeness": {},
+            }
+            saved = {}
+            fake_store = MagicMock()
+            fake_store._head_etag.side_effect = ["etag-old", "etag-new"]
+            fake_store.get_payload.return_value = stale_payload
+            fake_store.save_archive.side_effect = lambda d: saved.setdefault("archived", str(d))
+            fake_store.save_payload.side_effect = lambda p: saved.setdefault("payload", p)
+
+            with cloud_app._WARM_LOCK:
+                cloud_app._WARM_CACHE.update({
+                    "etag": None,
+                    "payload": None,
+                    "data_js_bytes": None,
+                    "data_js_etag": None,
+                    "meta": None,
+                    "checked_at": 0.0,
+                })
+
+            with patch.object(cloud_app, "blob_configured", return_value=True), patch.object(
+                geocoder, "reverse_geocode_coords", return_value="新北市．新店區"
+            ):
+                out = cloud_app._load_or_init_payload(data_dir, fake_store)
+
+            self.assertEqual(out["strava"].get("geo_enriched"), 2)
+            self.assertEqual(out["strava"]["calendar_by_date"]["2026-12-16"][0].get("location"), "新北市．新店區")
+            self.assertIn("payload", saved)
+            self.assertEqual(cloud_app._WARM_CACHE["etag"], "etag-new")
+
 
 if __name__ == "__main__":
     unittest.main()
