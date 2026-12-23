@@ -1120,9 +1120,20 @@ body[data-page="calendar"] .cal-cell {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  max-width: 58%;
   color: var(--muted);
   font-size: 0.78rem;
   font-weight: 600;
+}
+.cal-event-time {
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+.cal-event-loc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .cal-event-chev {
   display: inline-flex;

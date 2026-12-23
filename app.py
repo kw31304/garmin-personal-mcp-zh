@@ -471,10 +471,14 @@ def _run_cloud_sync_step(reason: str = "manual") -> dict[str, Any]:
         daily_missing_after = int(gc_after.get("daily_details_missing") or 0)
 
         payload_existing = _load_or_init_payload(data_dir, store) if not any_changed else None
+        needs_geo_backfill = (
+            payload_existing is not None
+            and (payload_existing.get("strava") or {}).get("geo_enriched") != 2
+        )
         payload = (
-            payload_existing
-            if payload_existing is not None
-            else _inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+            _inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+            if (payload_existing is None or needs_geo_backfill)
+            else payload_existing
         )
 
         now_str = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S")
@@ -491,7 +495,7 @@ def _run_cloud_sync_step(reason: str = "manual") -> dict[str, Any]:
             "logs": (prev_logs + [log_entry])[-12:],
         }
 
-        if any_changed or not blob_configured() or store.get_payload() is None:
+        if any_changed or needs_geo_backfill or not blob_configured() or store.get_payload() is None:
             _persist_all(data_dir, store, payload, new_meta)
         else:
             _write_cloud_meta(store, new_meta)

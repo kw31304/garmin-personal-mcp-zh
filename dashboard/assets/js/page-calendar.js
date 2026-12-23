@@ -187,12 +187,13 @@
       const actRowsHtml = selActs.map((a, idx) => {
         const t = (a.start_date_local || "").slice(11, 16);
         const metaRight = t || a.type || "";
+        const locHtml = a.location ? `<span class="cal-event-loc" title="${esc(a.location)}">${esc(a.location)}</span>` : "";
         return `
           <button type="button" class="cal-event-row" data-act-idx="${idx}" data-date="${esc(dIso)}">
             <span class="cal-event-bar" style="background:${sportColor(a.type)}"></span>
             <span class="cal-event-name">${esc(a.name || a.type || "未命名活動")}</span>
             <span class="cal-event-meta">
-              <span class="cal-event-time">${esc(metaRight)}</span>
+              <span class="cal-event-time">${esc(metaRight)}</span>${locHtml}
               <span class="cal-event-chev" aria-hidden="true">${ico("chevron-right", "ico ico-sm")}</span>
             </span>
           </button>`;
@@ -287,7 +288,7 @@
             <div class="mgr-head">
               <div class="cal-modal-badges">
                 <span class="badge badge-strava" style="border-left:3px solid ${sportColor(act.type)}">${esc(act.type)}</span>
-                <span class="cal-modal-date">${esc(selTitle)}${startTime ? ` ${esc(startTime)}` : ""}</span>
+                <span class="cal-modal-date">${esc(selTitle)}${startTime ? ` ${esc(startTime)}` : ""}${act.location ? ` · ${esc(act.location)}` : ""}</span>
               </div>
               <button type="button" class="cal-modal-pill cal-modal-close" data-cal-modal-close aria-label="關閉視窗" title="關閉">${ico("x", "ico")}</button>
             </div>

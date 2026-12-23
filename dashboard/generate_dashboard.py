@@ -21,6 +21,7 @@ for _p in (str(_DASH_DIR), str(_SRC_DIR)):
 
 from completeness import compute_completeness
 from garmin_personal_mcp.config import fmt_duration, get_data_dir, load_dotenv, read_json
+from garmin_personal_mcp.geocoder import resolve_activity_locations
 from garmin_personal_mcp.strava_client import LABELS, RUN_SPORT_TYPES, TARGETS, slim_strava_activity
 from starred_prefs import load_starred_prefs
 
@@ -296,12 +297,15 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         }
 
     calendar_by_date: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    loc_map = resolve_activity_locations(acts, data_dir)
     detail_dir = strava_dir / "activities"
     for a in acts:
         d_str = act_date(a)
         if d_str:
             item = slim_strava_activity(a)
             aid = item.get("activity_id")
+            if aid and str(aid) in loc_map:
+                item["location"] = loc_map[str(aid)]
             if aid:
                 det_path = detail_dir / str(aid) / "detail.json"
                 if det_path.is_file():
@@ -385,6 +389,7 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         "recent_10": [slim_strava_activity(a) for a in acts[:10]],
         "daily_30": dict(daily_workouts),
         "calendar_by_date": dict(calendar_by_date),
+        "geo_enriched": 2,
         "starred_segments": starred_segments,
         "starred_prefs": load_starred_prefs(strava_dir.parent),
     }

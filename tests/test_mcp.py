@@ -982,6 +982,101 @@ class VercelCloudTests(unittest.TestCase):
                 self.assertEqual(kwargs["bearer_token_cache_file"], data_dir / "garmin" / ".token_cache.json")
             garmin_client._client = None
 
+    def test_geocoder_resolves_township_skips_virtual_and_caches(self):
+        from garmin_personal_mcp import geocoder
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            acts = [
+                {
+                    "id": 101,
+                    "name": "華城夜騎",
+                    "type": "Ride",
+                    "sport_type": "Ride",
+                    "trainer": False,
+                    "start_latlng": [24.9593, 121.509874],
+                },
+                {
+                    "id": 102,
+                    "name": "順澤宮-台北",
+                    "type": "Ride",
+                    "sport_type": "Ride",
+                    "trainer": False,
+                    "start_latlng": [24.080793, 120.538412],
+                },
+                {
+                    "id": 103,
+                    "name": "Zwift - Watopia",
+                    "type": "VirtualRide",
+                    "sport_type": "VirtualRide",
+                    "trainer": False,
+                    "start_latlng": [-11.71196, 166.979223],
+                },
+                {
+                    "id": 104,
+                    "name": "室內訓練台",
+                    "type": "Ride",
+                    "sport_type": "Ride",
+                    "trainer": True,
+                    "start_latlng": [24.9593, 121.509874],
+                },
+                {
+                    "id": 105,
+                    "name": "傍晚跑步",
+                    "type": "Run",
+                    "sport_type": "Run",
+                    "trainer": True,
+                    "start_latlng": [],
+                },
+                {
+                    "id": 106,
+                    "name": "晚間重訓",
+                    "type": "WeightTraining",
+                    "sport_type": "WeightTraining",
+                    "trainer": True,
+                    "start_latlng": [],
+                },
+                {
+                    "id": 107,
+                    "name": "核心訓練",
+                    "type": "Workout",
+                    "sport_type": "Workout",
+                    "trainer": False,
+                    "start_latlng": [],
+                },
+            ]
+
+            def fake_reverse(lat, lng, timeout=3.5):
+                if abs(lat - 24.9593) < 0.01:
+                    return geocoder.extract_location_label({
+                        "principalSubdivision": "新北市",
+                        "city": "新北市",
+                        "locality": "新店區",
+                    })
+                return geocoder.extract_location_label({
+                    "principalSubdivision": "彰化縣",
+                    "city": "彰化市",
+                    "locality": "彰化市",
+                })
+
+            with patch.object(geocoder, "reverse_geocode_coords", side_effect=fake_reverse) as mock_rev:
+                loc_map = geocoder.resolve_activity_locations(acts, data_dir, allow_fetch=True)
+                self.assertEqual(mock_rev.call_count, 2)
+            self.assertEqual(loc_map.get("101"), "新北市．新店區")
+            self.assertEqual(loc_map.get("102"), "彰化縣．彰化市")
+            self.assertEqual(loc_map.get("103"), "訓練台")
+            self.assertEqual(loc_map.get("104"), "訓練台")
+            self.assertEqual(loc_map.get("105"), "跑步機")
+            self.assertEqual(loc_map.get("106"), "重訓器材")
+            self.assertEqual(loc_map.get("107"), "運動器材")
+
+            # Second pass hits persisted geo_cache.json with zero HTTP requests
+            cache_file = data_dir / "strava" / "geo_cache.json"
+            self.assertTrue(cache_file.is_file())
+            with patch.object(geocoder, "reverse_geocode_coords", side_effect=AssertionError("should use cache")):
+                cached_map = geocoder.resolve_activity_locations(acts, data_dir, allow_fetch=True)
+            self.assertEqual(cached_map, loc_map)
+
 
 if __name__ == "__main__":
     unittest.main()
