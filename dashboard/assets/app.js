@@ -223,7 +223,7 @@
     const labelEl = pill.querySelector(".ptr-label");
     const iconEl = pill.querySelector("img.ico");
 
-    const THRESHOLD = 52;
+    const getThreshold = () => Math.max(120, Math.round((window.innerHeight || screen?.height || 720) / 4));
     let startX = 0;
     let startY = 0;
     let tracking = false;
@@ -232,6 +232,7 @@
     let refreshing = false;
 
     const resetVisual = (immediate = false) => {
+      ready = false;
       pill.classList.remove("dragging", "visible", "ready", "loading");
       pill.style.transform = "";
       wrapEl.style.transition = immediate ? "" : "transform 0.24s cubic-bezier(0.22, 1, 0.36, 1)";
@@ -248,7 +249,7 @@
     const shouldIgnore = target => {
       if (!target || !target.closest) return false;
       return Boolean(target.closest(
-        ".mgr-modal-backdrop, #starred-mgr-panel, .seg-map-canvas, #seg-leaflet-map, .gm-style, .svg-chart-wrap, .seg-elev-wrap, .donut-row, input, textarea, select"
+        ".mgr-modal-backdrop, #starred-mgr-panel, .seg-map-canvas, #seg-leaflet-map, .gm-style, .chart-wrap, .chart-svg, .ratio-bar, .seg-elev-wrap, input, textarea, select"
       ));
     };
 
@@ -278,11 +279,11 @@
       const dy = e.touches[0].clientY - startY;
 
       if (!engaged) {
-        if (dy < -4 || !atTop(e.target) || (Math.abs(dx) > 10 && Math.abs(dx) > dy * 0.85)) {
+        if (dy < -4 || !atTop(e.target) || (Math.abs(dx) > 8 && Math.abs(dx) > dy * 0.85)) {
           tracking = false;
           return;
         }
-        if (dy <= 14) return;
+        if (dy <= 8) return;
         engaged = true;
         wrapEl.style.transition = "none";
         pill.classList.add("dragging");
@@ -294,15 +295,16 @@
       }
       if (e.cancelable) e.preventDefault();
 
-      const damped = Math.min(74, Math.round(dy * 0.48));
-      ready = damped >= THRESHOLD;
-      const pullY = Math.round(damped * 0.65);
-      const pillY = Math.min(18, damped - 36);
+      const threshold = getThreshold();
+      const progress = Math.min(1.25, dy / threshold);
+      ready = dy >= threshold;
+      const pullY = Math.min(82, Math.round(dy * 0.34));
+      const pillY = Math.min(18, Math.round(progress * 54) - 36);
       wrapEl.style.transform = `translateY(${pullY}px)`;
       pill.classList.add("visible");
       pill.classList.toggle("ready", ready);
       pill.style.transform = `translate(-50%, ${pillY}px) scale(${ready ? 1 : 0.96})`;
-      if (iconEl) iconEl.style.transform = `rotate(${Math.round(damped * 4.5)}deg)`;
+      if (iconEl) iconEl.style.transform = `rotate(${Math.round(progress * 270)}deg)`;
       if (labelEl) labelEl.textContent = ready ? "放開立即重新整理" : "繼續下拉重新整理";
     }, { passive: false });
 
