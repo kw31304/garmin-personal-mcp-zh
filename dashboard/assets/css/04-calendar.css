@@ -200,6 +200,13 @@ body[data-page="calendar"] .cal-cell {
   display: flex;
   flex-direction: column;
 }
+.hist-event-list {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.hist-event-list .cal-event-meta {
+  max-width: 64%;
+}
 .cal-event-row {
   appearance: none;
   width: 100%;

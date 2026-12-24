@@ -56,7 +56,9 @@
   .desktop-table { display: none; }
   .mobile-list { display: block; }
   .nav-pill { padding: 0 12px; font-size: 0.76rem; height: 32px; }
-  .nav-sync-btn { min-width: 72px; }
+  .nav-sync-btn { min-width: 68px; }
+  .hdr-search-btn { width: 32px; padding: 0; }
+  .header-controls { gap: 6px; }
   .icon-btn { width: 32px; height: 32px; }
 
   .bottom-nav { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 10px; right: 10px; }
@@ -148,4 +150,18 @@
 }
 @keyframes ptr-spin {
   to { transform: rotate(360deg); }
+}
+
+/* Prevent iOS Safari automatic page zoom when focusing inputs/selects */
+@media (hover: none) and (pointer: coarse), (max-width: 820px) {
+  input,
+  textarea,
+  select:not(.cal-month-sel),
+  .input-ctl,
+  .hdr-search-input,
+  .mgr-seg-grid .input-ctl,
+  .mgr-seg-extra .input-ctl,
+  .quick-edit-bar .input-ctl {
+    font-size: 16px;
+  }
 }

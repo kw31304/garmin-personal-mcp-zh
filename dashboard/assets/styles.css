@@ -633,11 +633,11 @@ img.ico-raw {
 }
 .subpanel { display: none; will-change: transform, opacity; }
 .subpanel.active { display: block; animation: fadeInPanel 0.2s ease both; }
-.subpanel.dragging { transition: none; }
+.subpanel.dragging { transition: none; animation: none; }
 .subpanel.active.subtab-slide-in { animation: subtabSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes fadeInPanel {
-  from { opacity: 0; transform: translateY(4px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 @keyframes subtabSlideIn {
   from { opacity: 0.25; transform: translateX(var(--sub-enter-x, 22%)); }
@@ -688,10 +688,6 @@ body[data-page="health"] .page-head .subtabs {
 body[data-page="sport"] main,
 body[data-page="health"] main {
   touch-action: pan-y;
-}
-.subtab-swipe-badge {
-  position: fixed;
-  z-index: 42;
 }
 
 /* ---------------- Bottom Floating Glass Capsule Dock ---------------- */
@@ -1129,6 +1125,13 @@ body[data-page="calendar"] .cal-cell {
   display: flex;
   flex-direction: column;
 }
+.hist-event-list {
+  margin-top: 6px;
+  border-top: 1px solid var(--border);
+}
+.hist-event-list .cal-event-meta {
+  max-width: 64%;
+}
 .cal-event-row {
   appearance: none;
   width: 100%;
@@ -1411,9 +1414,10 @@ body[data-page="calendar"] .cal-cell {
   white-space: nowrap;
   transition: background-color 0.15s ease, transform 0.14s ease;
 }
-.cal-modal-pill:hover {
+.cal-modal-pill:hover:not(:disabled) {
   background: var(--pill-surface-hover);
 }
+.cal-modal-pill:disabled { opacity: 0.35; cursor: not-allowed; }
 .cal-modal-pill .cal-dot {
   width: 7px;
   height: 7px;
@@ -1482,26 +1486,6 @@ body[data-page="calendar"] .cal-cell {
   font-size: 0.74rem;
   color: var(--muted);
 }
-.cal-swipe-badge {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%) scale(0.94);
-  z-index: 5;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: var(--ink-solid);
-  color: var(--ink-solid-text);
-  font-size: 0.78rem;
-  font-weight: 700;
-  pointer-events: none;
-  opacity: 0;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
-  transition: opacity 0.14s ease, transform 0.14s ease;
-}
-.cal-swipe-badge.show { opacity: 1; transform: translateY(-50%) scale(1); }
-.cal-swipe-badge.left { left: 12px; }
-.cal-swipe-badge.right { right: 12px; }
-.cal-swipe-badge.edge { opacity: 0.72; }
 .cal-anim-fade { animation: calSoftFade 0.22s ease both; }
 @keyframes calSlideOut {
   from { transform: translateX(var(--from-x, 0px)); opacity: var(--from-op, 0.92); }
@@ -1516,7 +1500,7 @@ body[data-page="calendar"] .cal-cell {
   to { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cal-stage, .hist-stage, .cal-grid, .hist-pane, .cal-swipe-badge { transition: none !important; }
+  .cal-stage, .hist-stage, .cal-grid, .hist-pane { transition: none !important; }
   .cal-grid-out, .hist-pane-out, .cal-grid.cal-enter, .hist-pane.cal-enter, .cal-anim-fade, .subpanel.active { animation: none !important; }
 }
 
@@ -2116,6 +2100,78 @@ a.fit-link:hover { background: rgba(2, 132, 199, 0.20); }
   border-color: var(--ink-solid);
   color: var(--ink-solid-text);
 }
+.hist-q-chip {
+  background: var(--card-inner);
+  border-color: rgba(252, 82, 0, 0.35);
+  color: var(--strava);
+}
+.hdr-search-btn { width: 36px; padding: 0; position: relative; }
+.hdr-search-btn.has-query::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--strava);
+  border: 1.5px solid #ffffff;
+}
+.hdr-search-pop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(460px, 100%);
+  margin: 8px 0 0 auto;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  background: var(--modal-bg);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  border: 1px solid var(--header-border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+}
+.hdr-search-pop[hidden] { display: none; }
+.hdr-search-ico { width: 15px; height: 15px; opacity: 0.65; flex-shrink: 0; }
+.hdr-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: inherit;
+  font-size: 0.86rem;
+  outline: none;
+}
+.hdr-search-input::placeholder { color: var(--muted-soft); }
+.hdr-search-clear {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--card-2);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.hdr-search-clear[hidden] { display: none; }
+.hdr-search-go {
+  appearance: none;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ink-solid);
+  color: var(--ink-solid-text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
 
 .input-ctl {
   background: var(--input-bg);
@@ -2139,6 +2195,16 @@ select.input-ctl option { background: #ffffff; color: #18181b; }
 [data-theme="dark"] select.input-ctl option { background: #1f1c1a; color: #f5f5f4; }
 
 .pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin-top: 16px; }
+.pager-compact { gap: 12px; }
+.pager-frac {
+  min-width: 52px;
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  letter-spacing: 0.02em;
+}
 .page-btn {
   appearance: none;
   display: inline-flex;
@@ -2507,7 +2573,9 @@ details summary::-webkit-details-marker { display: none; }
   .desktop-table { display: none; }
   .mobile-list { display: block; }
   .nav-pill { padding: 0 12px; font-size: 0.76rem; height: 32px; }
-  .nav-sync-btn { min-width: 72px; }
+  .nav-sync-btn { min-width: 68px; }
+  .hdr-search-btn { width: 32px; padding: 0; }
+  .header-controls { gap: 6px; }
   .icon-btn { width: 32px; height: 32px; }
 
   .bottom-nav { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 10px; right: 10px; }
@@ -2599,4 +2667,18 @@ details summary::-webkit-details-marker { display: none; }
 }
 @keyframes ptr-spin {
   to { transform: rotate(360deg); }
+}
+
+/* Prevent iOS Safari automatic page zoom when focusing inputs/selects */
+@media (hover: none) and (pointer: coarse), (max-width: 820px) {
+  input,
+  textarea,
+  select:not(.cal-month-sel),
+  .input-ctl,
+  .hdr-search-input,
+  .mgr-seg-grid .input-ctl,
+  .mgr-seg-extra .input-ctl,
+  .quick-edit-bar .input-ctl {
+    font-size: 16px;
+  }
 }

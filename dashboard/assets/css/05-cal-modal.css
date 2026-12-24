@@ -180,9 +180,10 @@
   white-space: nowrap;
   transition: background-color 0.15s ease, transform 0.14s ease;
 }
-.cal-modal-pill:hover {
+.cal-modal-pill:hover:not(:disabled) {
   background: var(--pill-surface-hover);
 }
+.cal-modal-pill:disabled { opacity: 0.35; cursor: not-allowed; }
 .cal-modal-pill .cal-dot {
   width: 7px;
   height: 7px;

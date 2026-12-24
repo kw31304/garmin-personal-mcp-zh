@@ -10,27 +10,32 @@
   const _NOW = new Date();
   const CUR_YEAR = String(_NOW.getFullYear());
   const CUR_MONTH = String(_NOW.getMonth() + 1).padStart(2, "0");
-  let HIST_YEAR = CUR_YEAR;
-  let HIST_MONTH = CUR_MONTH;
+  const CUR_YM = `${CUR_YEAR}-${CUR_MONTH}`;
+  let HIST_YM = CUR_YM;
   let HIST_QUERY = "";
   let HIST_PAGE = 1;
+  let HIST_FILTERED = [];
+  let HIST_OFFSET = 0;
   const HIST_PAGE_SIZE = 10;
 
   function loadHistoryState() {
-    const ssY = ssGet("gs_hist_year");
-    const ssM = ssGet("gs_hist_month");
+    const params = typeof URLSearchParams === "function" ? new URLSearchParams(location.search || "") : null;
+    if (params) {
+      if (params.has("sub") && params.get("sub")) ssSet("gs_subtab_sport", params.get("sub"));
+      if (params.has("q")) ssSet("gs_hist_q", params.get("q") || "");
+      if (params.get("all") === "1") ssSet("gs_hist_ym", "");
+    }
+    const ssYm = ssGet("gs_hist_ym");
     const ssQ = ssGet("gs_hist_q");
     const ssP = ssGet("gs_hist_page");
-    HIST_YEAR = ssY !== null ? ssY : CUR_YEAR;
-    HIST_MONTH = ssM !== null ? ssM : CUR_MONTH;
+    HIST_YM = ssYm !== null ? ssYm : CUR_YM;
     HIST_QUERY = ssQ !== null ? ssQ : "";
     HIST_PAGE = ssP ? Math.max(1, Number(ssP) || 1) : 1;
   }
   loadHistoryState();
 
   function saveHistoryState() {
-    ssSet("gs_hist_year", HIST_YEAR);
-    ssSet("gs_hist_month", HIST_MONTH);
+    ssSet("gs_hist_ym", HIST_YM);
     ssSet("gs_hist_q", HIST_QUERY);
     ssSet("gs_hist_page", HIST_PAGE);
   }
@@ -43,16 +48,19 @@
     return list;
   }
 
-  function buildPageTokens(cur, total) {
-    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-    const keep = new Set([1, 2, total - 1, total, cur - 1, cur, cur + 1].filter(p => p >= 1 && p <= total));
-    const sorted = [...keep].sort((a, b) => a - b);
-    const tokens = [];
-    for (let i = 0; i < sorted.length; i++) {
-      if (i > 0 && sorted[i] - sorted[i - 1] > 1) tokens.push("...");
-      tokens.push(sorted[i]);
+  function applyHistFilter(opts = {}) {
+    if (opts.ym !== undefined) {
+      HIST_YM = opts.ym;
+      const ymEl = document.getElementById("hist-ym");
+      if (ymEl) ymEl.value = opts.ym;
     }
-    return tokens;
+    if (opts.query !== undefined) {
+      HIST_QUERY = String(opts.query || "");
+      GS.core.syncHeaderSearchBtn?.();
+    }
+    HIST_PAGE = 1;
+    saveHistoryState();
+    renderHistoryList();
   }
 
   function renderHistoryList(anim) {
@@ -64,10 +72,9 @@
     const q = HIST_QUERY.trim().toLowerCase();
     const filtered = all.filter(a => {
       const d = a.date || "";
-      if (HIST_YEAR && !d.startsWith(HIST_YEAR)) return false;
-      if (HIST_MONTH && d.slice(5, 7) !== HIST_MONTH) return false;
+      if (HIST_YM && !d.startsWith(HIST_YM)) return false;
       if (q) {
-        const hay = `${a.name || ""} ${a.type || ""} ${d}`.toLowerCase();
+        const hay = `${a.name || ""} ${a.type || ""} ${a.location || ""} ${d}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -78,6 +85,8 @@
     if (HIST_PAGE < 1) HIST_PAGE = 1;
     const startIdx = (HIST_PAGE - 1) * HIST_PAGE_SIZE;
     const shown = filtered.slice(startIdx, startIdx + HIST_PAGE_SIZE);
+    HIST_FILTERED = filtered;
+    HIST_OFFSET = startIdx;
 
     const totSec = filtered.reduce((acc, a) => acc + Number(a.moving_seconds || 0), 0);
     const totKm = filtered.reduce((acc, a) => acc + Number(a.distance_km || 0), 0);
@@ -85,82 +94,68 @@
 
     sumEl.innerHTML = `符合 <strong>${filtered.length}</strong> / ${all.length} 筆 ｜ ${(totSec / 3600).toFixed(1)} 小時 ｜ ${totKm.toFixed(1)} km ｜ 爬升 ${Math.round(totElev).toLocaleString()} m`;
 
+    const qBadgeEl = document.getElementById("hist-q-badge");
+    if (qBadgeEl) {
+      const qTrim = HIST_QUERY.trim();
+      qBadgeEl.innerHTML = qTrim
+        ? `<button type="button" class="btn btn-sm hist-q-chip" id="hist-clear-q" title="清除關鍵字搜尋">${ico("search", "ico ico-sm")}<span>${esc(qTrim)}</span>${ico("x", "ico ico-sm")}</button>`
+        : "";
+      qBadgeEl.querySelector("#hist-clear-q")?.addEventListener("click", () => applyHistFilter({ query: "" }));
+    }
+
     if (!shown.length) {
-      listEl.innerHTML = `<div class="empty-note">查無符合條件的 Strava 活動。</div>`;
+      HIST_FILTERED = [];
+      HIST_OFFSET = 0;
+      const canBroaden = Boolean(HIST_QUERY.trim() && HIST_YM);
+      listEl.innerHTML = `<div class="empty-note">查無符合條件的 Strava 活動。${canBroaden ? `<button type="button" class="btn btn-sm" id="hist-search-all-btn" style="margin-left:8px">搜尋全部時期</button>` : ""}</div>`;
+      listEl.querySelector("#hist-search-all-btn")?.addEventListener("click", () => applyHistFilter({ ym: "" }));
       return;
     }
 
-    const desktopRows = shown.map(a => `
-      <tr>
-        <td>${esc(a.date)}</td>
-        <td><span class="badge badge-strava">${esc(a.type)}</span></td>
-        <td>${actLink(a)}${fitLink(a)}</td>
-        <td class="num">${a.distance_km} km</td>
-        <td class="num">${esc(a.moving_time)}</td>
-        <td class="num">${a.elevation_gain_m} m</td>
-        <td class="num">${a.avg_hr ? `${Math.round(a.avg_hr)} bpm` : "—"}</td>
-        <td class="num">${a.avg_watts ? `${Math.round(a.avg_watts)} W` : "—"}</td>
-      </tr>`).join("");
+    const rowsHtml = shown.map((a, idx) => {
+      const d = a.date || (a.start_date_local || "").slice(0, 10);
+      const t = (a.start_date_local || "").slice(11, 16);
+      const dateTxt = HIST_YM ? d.slice(5) : d;
+      const timeText = [dateTxt, t].filter(Boolean).join(" ");
+      const locHtml = a.location
+        ? `<span class="cal-event-loc" title="${esc(a.location)}">${esc(a.location)}</span>`
+        : "";
+      return `
+        <button type="button" class="cal-event-row" data-hist-idx="${idx}" title="${esc([d, t, a.location].filter(Boolean).join(" · "))}">
+          <span class="cal-event-bar" style="background:${sportColor(a.type)}"></span>
+          <span class="cal-event-name">${esc(a.name || a.type || "未命名活動")}</span>
+          <span class="cal-event-meta">
+            <span class="cal-event-time">${esc(timeText)}</span>${locHtml}
+            <span class="cal-event-chev" aria-hidden="true">${ico("chevron-right", "ico ico-sm")}</span>
+          </span>
+        </button>`;
+    }).join("");
 
-    const mobileCards = shown.map(a => `
-      <div class="act-card">
-        <div class="act-card-top">
-          <span class="badge badge-strava">${esc(a.type)}</span>
-          <span style="font-size:0.78rem;color:var(--muted)">${esc(a.date)}</span>
-        </div>
-        <div class="act-card-name">${actLink(a)}${fitLink(a)}</div>
-        <div class="act-card-metrics">
-          <div>距離<strong>${a.distance_km} km</strong></div>
-          <div>時間<strong>${esc(a.moving_time)}</strong></div>
-          <div>爬升<strong>${a.elevation_gain_m} m</strong></div>
-          <div>均心<strong>${a.avg_hr ? Math.round(a.avg_hr) + " bpm" : "—"}</strong></div>
-          <div>均功<strong>${a.avg_watts ? Math.round(a.avg_watts) + " W" : "—"}</strong></div>
-          <div>負荷<strong>${a.suffer_score ? Math.round(a.suffer_score) : "—"}</strong></div>
-        </div>
-      </div>`).join("");
-
-    const paneInnerHtml = `
-      <div class="desktop-table table-wrap">
-        <table>
-          <thead><tr><th>日期</th><th>種類</th><th>名稱</th><th class="num">距離</th><th class="num">移動時間</th><th class="num">爬升</th><th class="num">均心</th><th class="num">均功</th></tr></thead>
-          <tbody>${desktopRows}</tbody>
-        </table>
-      </div>
-      <div class="mobile-list">${mobileCards}</div>
-    `;
+    const paneInnerHtml = `<div class="cal-event-list hist-event-list">${rowsHtml}</div>`;
 
     if (totalPages <= 1) {
       listEl.innerHTML = paneInnerHtml;
       return;
     }
 
-    const tokens = buildPageTokens(HIST_PAGE, totalPages);
-    const btnHtml = tokens.map(t =>
-      t === "..."
-        ? `<span class="page-ellipsis">……</span>`
-        : `<button class="page-btn ${t === HIST_PAGE ? "active" : ""}" data-page="${t}">${t}</button>`
-    ).join("");
     const pagerHtml = `
-      <div class="pager" role="navigation" aria-label="活動分頁">
+      <div class="pager pager-compact" role="navigation" aria-label="活動分頁">
         <button class="page-btn" data-page="${HIST_PAGE - 1}" ${HIST_PAGE <= 1 ? "disabled" : ""} aria-label="上一頁">${ico("chevron-left", "ico ico-sm")}</button>
-        ${btnHtml}
+        <span class="pager-frac" aria-live="polite">${HIST_PAGE}/${totalPages}</span>
         <button class="page-btn" data-page="${HIST_PAGE + 1}" ${HIST_PAGE >= totalPages ? "disabled" : ""} aria-label="下一頁">${ico("chevron-right", "ico ico-sm")}</button>
-      </div>
-      <div class="hist-swipe-hint">左右滑動／拖曳可切換分頁（第 ${HIST_PAGE} / ${totalPages} 頁）</div>`;
+      </div>`;
 
     const { enterStyle, enterCls, outHtml } = buildStageAnimMeta(anim, "hist-pane hist-pane-out");
     listEl.innerHTML = `
       <div class="hist-stage" id="hist-stage">
         ${outHtml}
         <div class="hist-pane${enterCls}" id="hist-pane-active" style="${enterStyle}">${paneInnerHtml}</div>
-        <div class="cal-swipe-badge" id="hist-swipe-badge"></div>
       </div>
       ${pagerHtml}
     `;
 
     const histStage = listEl.querySelector("#hist-stage");
     const histPane = listEl.querySelector("#hist-pane-active");
-    const histBadge = listEl.querySelector("#hist-swipe-badge");
     finishStageTransition(histStage, histPane, anim, ".hist-pane-out");
 
     const goHistPage = (targetPage, dragMeta) => {
@@ -195,13 +190,8 @@
 
     bindHorizontalSwipe({
       paneEl: histPane,
-      badgeEl: histBadge,
       canPrev: () => HIST_PAGE > 1,
       canNext: () => HIST_PAGE < totalPages,
-      prevLabel: () => `◀ 第 ${HIST_PAGE - 1} 頁`,
-      nextLabel: () => `第 ${HIST_PAGE + 1} 頁 ▶`,
-      edgePrevLabel: "已是第 1 頁",
-      edgeNextLabel: "已是最後一頁",
       onPrev: snapMeta => goHistPage(HIST_PAGE - 1, snapMeta),
       onNext: snapMeta => goHistPage(HIST_PAGE + 1, snapMeta),
       shouldIgnoreTarget: target => {
@@ -287,12 +277,11 @@
     }));
 
     const allActs = getAllStravaActivities();
-    const years = [...new Set([CUR_YEAR, ...allActs.map(a => (a.date || "").slice(0, 4)).filter(Boolean)])].sort().reverse();
-    const yearOpts = `<option value="">全部年份</option>` + years.map(y => `<option value="${y}" ${HIST_YEAR === y ? "selected" : ""}>${y} 年</option>`).join("");
-    const monthOpts = `<option value="">全部月份</option>` + Array.from({ length: 12 }, (_, i) => {
-      const mm = String(i + 1).padStart(2, "0");
-      return `<option value="${mm}" ${HIST_MONTH === mm ? "selected" : ""}>${mm} 月</option>`;
-    }).join("");
+    const ymList = [...new Set([CUR_YM, ...allActs.map(a => (a.date || "").slice(0, 7)).filter(Boolean)])].sort().reverse();
+    const years = [...new Set([CUR_YEAR, ...ymList.map(m => m.slice(0, 4)).filter(Boolean)])].sort().reverse();
+    const monthOpts = ymList.map(ym => `<option value="${ym}" ${HIST_YM === ym ? "selected" : ""}>${ym.replace("-", " 年 ")} 月</option>`).join("");
+    const yearOpts = years.map(y => `<option value="${y}" ${HIST_YM === y ? "selected" : ""}>${y} 年（全年）</option>`).join("");
+    const ymOpts = `<option value="" ${HIST_YM === "" ? "selected" : ""}>全部時期</option><optgroup label="依月份">${monthOpts}</optgroup><optgroup label="依年份">${yearOpts}</optgroup>`;
 
     const rawStarredSegs = Array.isArray(s.starred_segments) ? s.starred_segments : [];
 
@@ -362,17 +351,14 @@
       </div>
 
       <div id="sub-sp-history" class="subpanel">
-        <div class="card">
-          <div class="section-title" style="margin-top:0;margin-bottom:14px">歷史活動清單<span class="section-sub" id="hist-summary"></span></div>
-          <div class="ctl-row" style="margin-top:0;margin-bottom:14px">
-            <select class="input-ctl" id="hist-year">${yearOpts}</select>
-            <select class="input-ctl" id="hist-month">${monthOpts}</select>
-            <input class="input-ctl" type="search" id="hist-q" value="${esc(HIST_QUERY)}" placeholder="搜尋活動名稱或種類（如 烏來、Ride）..." style="flex:1;min-width:180px;border-radius:999px;padding-left:14px" />
-            <button class="btn btn-sm" id="hist-cur-month">本月</button>
-            <button class="btn btn-sm" id="hist-reset">全部</button>
-          </div>
-          <div id="hist-list"></div>
+        <div class="section-title" style="margin-top:0;margin-bottom:12px">歷史活動清單<span class="section-sub" id="hist-summary"></span></div>
+        <div class="ctl-row" style="margin-top:0;margin-bottom:10px">
+          <select class="input-ctl" id="hist-ym" aria-label="篩選年份與月份">${ymOpts}</select>
+          <button class="btn btn-sm" id="hist-cur-month">本月</button>
+          <button class="btn btn-sm" id="hist-reset">全部</button>
+          <span id="hist-q-badge"></span>
         </div>
+        <div id="hist-list"></div>
       </div>
 
       <div id="sub-sp-records" class="subpanel">
@@ -425,29 +411,38 @@
     ]);
     renderHistoryList();
 
+    el.querySelector("#hist-list")?.addEventListener("click", e => {
+      const row = e.target.closest(".cal-event-row[data-hist-idx]");
+      if (!row || !GS.calModal || typeof GS.calModal.open !== "function") return;
+      const absIdx = HIST_OFFSET + Number(row.dataset.histIdx || 0);
+      const act = HIST_FILTERED[absIdx];
+      if (!act) return;
+      const dIso = act.date || (act.start_date_local || "").slice(0, 10);
+      GS.calModal.open({
+        mode: "activity",
+        dateIso: dIso,
+        actIdx: absIdx,
+        items: HIST_FILTERED,
+        healthByDate: (DATA.garmin && DATA.garmin.calendar_by_date) || null,
+      });
+    });
+
     if (rawStarredSegs.length && GS.starred && typeof GS.starred.mount === "function") {
       GS.starred.mount(el, rawStarredSegs);
     }
 
-    el.querySelector("#hist-year")?.addEventListener("change", e => { HIST_YEAR = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });
-    el.querySelector("#hist-month")?.addEventListener("change", e => { HIST_MONTH = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });
-    el.querySelector("#hist-q")?.addEventListener("input", e => { HIST_QUERY = e.target.value; HIST_PAGE = 1; saveHistoryState(); renderHistoryList(); });
-    el.querySelector("#hist-cur-month")?.addEventListener("click", () => {
-      HIST_YEAR = CUR_YEAR; HIST_MONTH = CUR_MONTH; HIST_QUERY = ""; HIST_PAGE = 1;
-      saveHistoryState();
-      el.querySelector("#hist-year").value = CUR_YEAR;
-      el.querySelector("#hist-month").value = CUR_MONTH;
-      el.querySelector("#hist-q").value = "";
-      renderHistoryList();
-    });
-    el.querySelector("#hist-reset")?.addEventListener("click", () => {
-      HIST_YEAR = ""; HIST_MONTH = ""; HIST_QUERY = ""; HIST_PAGE = 1;
-      saveHistoryState();
-      el.querySelector("#hist-year").value = "";
-      el.querySelector("#hist-month").value = "";
-      el.querySelector("#hist-q").value = "";
-      renderHistoryList();
-    });
+    el.querySelector("#hist-ym")?.addEventListener("change", e => applyHistFilter({ ym: e.target.value }));
+    el.querySelector("#hist-cur-month")?.addEventListener("click", () => applyHistFilter({ ym: CUR_YM, query: "" }));
+    el.querySelector("#hist-reset")?.addEventListener("click", () => applyHistFilter({ ym: "", query: "" }));
+    if (window._gsHistSearchHandler && typeof window.removeEventListener === "function") {
+      window.removeEventListener("gs:histsearch", window._gsHistSearchHandler);
+    }
+    window._gsHistSearchHandler = ev => {
+      if (!document.getElementById("hist-list")) return;
+      const d = (ev && ev.detail) || {};
+      applyHistFilter(d.resetDates ? { query: d.query || "", ym: "" } : { query: d.query || "" });
+    };
+    window.addEventListener?.("gs:histsearch", window._gsHistSearchHandler);
   }
 
   GS.pages.sport = renderSportPage;

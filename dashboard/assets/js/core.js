@@ -60,6 +60,124 @@
       location.href = "index.html";
     }
   }
+  function syncHeaderSearchBtn() {
+    const btn = document.getElementById("hdr-search-btn");
+    if (!btn) return;
+    const hasQ = Boolean((ssGet("gs_hist_q") || "").trim());
+    btn.classList.toggle("has-query", hasQ);
+  }
+  function closeHeaderSearch() {
+    const pop = document.getElementById("hdr-search-pop");
+    const btn = document.getElementById("hdr-search-btn");
+    const input = document.getElementById("hdr-search-input");
+    if (pop) pop.hidden = true;
+    if (btn) btn.setAttribute("aria-expanded", "false");
+    if (input && typeof input.blur === "function") input.blur();
+  }
+  function jumpToHistorySearch(query) {
+    const q = String(query || "").trim();
+    const pageKey = document.body.dataset.page || "";
+    const onSportHist = pageKey === "sport" && activeSubtab === "sp-history";
+    const resetDates = !onSportHist && Boolean(q);
+    if (pageKey) saveScrollNow(pageKey);
+    ssSet("gs_hist_q", q);
+    ssSet("gs_hist_page", 1);
+    if (resetDates) {
+      ssSet("gs_hist_ym", "");
+    }
+    ssSet("gs_subtab_sport", "sp-history");
+    ssSet("gs_scroll_sport_sp-history", 0);
+    syncHeaderSearchBtn();
+    closeHeaderSearch();
+    if (pageKey === "sport") {
+      const sportRoot = document.getElementById("page-sport");
+      if (activeSubtab !== "sp-history" && sportRoot && typeof sportRoot._activateSubtab === "function") {
+        sportRoot._activateSubtab("sp-history");
+      }
+      if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(new CustomEvent("gs:histsearch", { detail: { query: q, resetDates } }));
+      }
+      setDocScrollY(0, true);
+      return;
+    }
+    if (location.protocol === "file:" || typeof GS.navigate !== "function") {
+      const qs = new URLSearchParams({ sub: "sp-history" });
+      if (q) { qs.set("q", q); qs.set("all", "1"); }
+      location.href = `sport.html?${qs.toString()}`;
+      return;
+    }
+    GS.navigate("sport.html", "sport");
+  }
+  function initHeaderSearch() {
+    const btn = document.getElementById("hdr-search-btn");
+    const hdr = document.querySelector(".header");
+    if (!btn || !hdr || typeof document.createElement !== "function") return;
+    let pop = document.getElementById("hdr-search-pop");
+    if (!pop) {
+      pop = document.createElement("form");
+      pop.id = "hdr-search-pop";
+      pop.className = "hdr-search-pop";
+      pop.setAttribute("role", "search");
+      pop.hidden = true;
+      pop.innerHTML =
+        `${ico("search", "ico hdr-search-ico")}` +
+        `<input class="hdr-search-input" id="hdr-search-input" type="search" placeholder="搜尋活動名稱、種類或地點..." autocomplete="off" />` +
+        `<button type="button" class="hdr-search-clear" id="hdr-search-clear" aria-label="清除搜尋" title="清除" hidden>${ico("x", "ico ico-sm")}</button>` +
+        `<button type="submit" class="hdr-search-go">搜尋</button>`;
+      hdr.appendChild(pop);
+    }
+    const input = pop.querySelector("#hdr-search-input");
+    const clearBtn = pop.querySelector("#hdr-search-clear");
+    const syncClear = () => { if (clearBtn && input) clearBtn.hidden = !input.value.trim(); };
+    syncHeaderSearchBtn();
+    btn.addEventListener("click", e => {
+      e.stopPropagation();
+      const willOpen = pop.hidden;
+      pop.hidden = !willOpen;
+      btn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+      if (willOpen && input) {
+        input.value = ssGet("gs_hist_q") || "";
+        syncClear();
+        input.focus();
+        if (input.value && typeof input.select === "function") input.select();
+      } else if (!willOpen && input) {
+        input.blur();
+      }
+    });
+    input?.addEventListener("input", () => {
+      syncClear();
+      if (document.body.dataset.page === "sport" && activeSubtab === "sp-history") {
+        ssSet("gs_hist_q", input.value);
+        ssSet("gs_hist_page", 1);
+        syncHeaderSearchBtn();
+        if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {
+          window.dispatchEvent(new CustomEvent("gs:histsearch", { detail: { query: input.value, resetDates: false } }));
+        }
+      }
+    });
+    clearBtn?.addEventListener("click", () => {
+      if (!input) return;
+      input.value = "";
+      syncClear();
+      ssSet("gs_hist_q", "");
+      ssSet("gs_hist_page", 1);
+      syncHeaderSearchBtn();
+      if (document.body.dataset.page === "sport" && typeof CustomEvent === "function") {
+        window.dispatchEvent(new CustomEvent("gs:histsearch", { detail: { query: "", resetDates: false } }));
+      }
+      input.focus();
+    });
+    pop.addEventListener("submit", e => {
+      e.preventDefault();
+      jumpToHistorySearch(input ? input.value : "");
+    });
+    document.addEventListener("click", e => {
+      if (!pop.hidden && !hdr.contains(e.target)) closeHeaderSearch();
+    });
+    document.addEventListener("keydown", e => {
+      if (e.key === "Escape" && !pop.hidden) closeHeaderSearch();
+    });
+  }
 
   const SPORT_COLORS = {
     Ride: "#fc5200",
@@ -217,6 +335,7 @@
       }
       return true;
     };
+    contentRoot._activateSubtab = activateSubtab;
 
     tabHost.querySelectorAll(".subtab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
@@ -225,16 +344,7 @@
     });
 
     if (Array.isArray(tabs) && tabs.length > 1 && GS.swipe && typeof GS.swipe.bindHorizontalSwipe === "function") {
-      let badgeEl = document.getElementById("subtab-swipe-badge");
-      if (!badgeEl && document.body && typeof document.createElement === "function") {
-        badgeEl = document.createElement("div");
-        badgeEl.id = "subtab-swipe-badge";
-        badgeEl.className = "cal-swipe-badge subtab-swipe-badge";
-        badgeEl.dataset.baseClass = "cal-swipe-badge subtab-swipe-badge";
-        document.body.appendChild(badgeEl);
-      } else if (badgeEl) {
-        badgeEl.dataset.baseClass = "cal-swipe-badge subtab-swipe-badge";
-      }
+      document.getElementById("subtab-swipe-badge")?.remove?.();
 
       let suppressNextClick = false;
       const onCaptureClick = e => {
@@ -249,22 +359,11 @@
       const unbindSwipe = GS.swipe.bindHorizontalSwipe({
         paneEl: contentRoot,
         getDragEl: () => contentRoot.querySelector(".subpanel.active"),
-        badgeEl,
         canPrev: () => getIdx() > 0,
         canNext: () => {
           const i = getIdx();
           return i >= 0 && i < tabs.length - 1;
         },
-        prevLabel: () => {
-          const i = getIdx();
-          return i > 0 ? `◀ ${tabs[i - 1].label}` : "";
-        },
-        nextLabel: () => {
-          const i = getIdx();
-          return (i >= 0 && i < tabs.length - 1) ? `${tabs[i + 1].label} ▶` : "";
-        },
-        edgePrevLabel: "已是第一個子分頁",
-        edgeNextLabel: "已是最後一個子分頁",
         onPrev: () => {
           const i = getIdx();
           return i > 0 ? activateSubtab(tabs[i - 1].id, { dir: "prev" }) : false;
@@ -298,7 +397,6 @@
         if (slideTimer) { clearTimeout(slideTimer); slideTimer = null; }
         contentRoot.removeEventListener("click", onCaptureClick, true);
         if (typeof unbindSwipe === "function") unbindSwipe();
-        if (badgeEl && badgeEl.parentNode) badgeEl.parentNode.removeChild(badgeEl);
       };
     }
   }
@@ -335,6 +433,10 @@
     saveScrollNow,
     restoreScrollNow,
     jumpToCalendarDate,
+    syncHeaderSearchBtn,
+    closeHeaderSearch,
+    jumpToHistorySearch,
+    initHeaderSearch,
     fmtTeLabel,
     fmtClimbCat,
     esc,

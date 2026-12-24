@@ -49,26 +49,6 @@
   font-size: 0.74rem;
   color: var(--muted);
 }
-.cal-swipe-badge {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%) scale(0.94);
-  z-index: 5;
-  padding: 7px 14px;
-  border-radius: 999px;
-  background: var(--ink-solid);
-  color: var(--ink-solid-text);
-  font-size: 0.78rem;
-  font-weight: 700;
-  pointer-events: none;
-  opacity: 0;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.24);
-  transition: opacity 0.14s ease, transform 0.14s ease;
-}
-.cal-swipe-badge.show { opacity: 1; transform: translateY(-50%) scale(1); }
-.cal-swipe-badge.left { left: 12px; }
-.cal-swipe-badge.right { right: 12px; }
-.cal-swipe-badge.edge { opacity: 0.72; }
 .cal-anim-fade { animation: calSoftFade 0.22s ease both; }
 @keyframes calSlideOut {
   from { transform: translateX(var(--from-x, 0px)); opacity: var(--from-op, 0.92); }
@@ -83,7 +63,7 @@
   to { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .cal-stage, .hist-stage, .cal-grid, .hist-pane, .cal-swipe-badge { transition: none !important; }
+  .cal-stage, .hist-stage, .cal-grid, .hist-pane { transition: none !important; }
   .cal-grid-out, .hist-pane-out, .cal-grid.cal-enter, .hist-pane.cal-enter, .cal-anim-fade, .subpanel.active { animation: none !important; }
 }
 

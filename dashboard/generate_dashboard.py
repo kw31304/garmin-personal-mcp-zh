@@ -76,6 +76,7 @@ try{{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.
           <div class="meta-line" id="meta-line"></div>
         </div>
         <div class="header-controls">
+          <button class="nav-pill hdr-search-btn" id="hdr-search-btn" type="button" title="搜尋歷史活動" aria-label="搜尋歷史活動" aria-expanded="false"><img src="icons/search.svg" alt="" class="ico"></button>
           <button class="nav-pill nav-sync-btn" id="hdr-sync-btn" type="button"><img src="icons/refresh-cw.svg" alt="" class="ico"><span>同步</span></button>
           <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色主題" aria-label="切換主題"><img src="icons/moon.svg" alt="" class="ico"></button>
         </div>
@@ -145,6 +146,7 @@ PAGE_SCRIPTS: dict[str, list[str]] = {
         "assets/js/starred-modal.js",
         "assets/js/starred-table.js",
         "assets/js/starred-ui.js",
+        "assets/js/cal-modal.js",
         "assets/js/page-sport.js",
     ],
     "health": [

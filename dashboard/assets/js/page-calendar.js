@@ -194,7 +194,6 @@
           <div class="cal-stage" id="cal-stage">
             ${outHtml}
             <div class="cal-grid${enterCls}" id="cal-grid-active" style="${enterStyle}">${dowHeaders}${cellsHtml}</div>
-            <div class="cal-swipe-badge" id="cal-swipe-badge"></div>
           </div>
         </div>
 
@@ -218,7 +217,6 @@
 
     const calStage = el.querySelector("#cal-stage");
     const calGrid = el.querySelector("#cal-grid-active");
-    const swipeBadge = el.querySelector("#cal-swipe-badge");
     finishStageTransition(calStage, calGrid, anim, ".cal-grid-out");
 
     const bottomScroll = el.querySelector("#cal-bottom-scroll");
@@ -314,13 +312,8 @@
 
     bindHorizontalSwipe({
       paneEl: calGrid,
-      badgeEl: swipeBadge,
       canPrev: () => curIdx < months.length - 1,
       canNext: () => curIdx > 0,
-      prevLabel: () => `◀ ${months[curIdx + 1].replace("-", " 年 ")} 月`,
-      nextLabel: () => `${months[curIdx - 1].replace("-", " 年 ")} 月 ▶`,
-      edgePrevLabel: "已是最早月份",
-      edgeNextLabel: "已是最新月份",
       onPrev: snapMeta => goMonth(1, snapMeta),
       onNext: snapMeta => goMonth(-1, snapMeta),
       onSuppressClick: () => {

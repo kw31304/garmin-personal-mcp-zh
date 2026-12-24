@@ -31,10 +31,8 @@
 
   function bindHorizontalSwipe(opts) {
     const {
-      paneEl, getDragEl, badgeEl,
+      paneEl, getDragEl,
       canPrev, canNext,
-      prevLabel, nextLabel,
-      edgePrevLabel, edgeNextLabel,
       onPrev, onNext,
       onSuppressClick,
       shouldIgnoreTarget,
@@ -44,21 +42,17 @@
     let dragActive = false, dragMode = "", startX = 0, startY = 0, startTime = 0, lastDx = 0, lastOffset = 0, lastOp = 1;
     let activeDragEl = null;
     const resolveDragEl = () => (typeof getDragEl === "function" ? getDragEl() : paneEl) || paneEl;
-    const hideBadge = () => {
-      if (!badgeEl) return;
-      badgeEl.className = badgeEl.dataset.baseClass || "cal-swipe-badge";
-      badgeEl.textContent = "";
-    };
-    const showBadge = dx => {
-      if (!badgeEl || Math.abs(dx) < 20) { hideBadge(); return; }
-      const isPrev = dx > 0;
-      const valid = isPrev ? canPrev() : canNext();
-      const sideCls = isPrev ? "left" : "right";
-      const baseCls = badgeEl.dataset.baseClass || "cal-swipe-badge";
-      badgeEl.textContent = valid
-        ? (isPrev ? prevLabel() : nextLabel())
-        : (isPrev ? (edgePrevLabel || "已是最前") : (edgeNextLabel || "已是最後"));
-      badgeEl.className = `${baseCls} show ${sideCls}${valid ? "" : " edge"}`;
+    const bounceBack = targetEl => {
+      if (!targetEl) return;
+      targetEl.style.transition = "transform 0.34s cubic-bezier(0.22, 1.28, 0.36, 1), opacity 0.22s ease";
+      void targetEl.offsetWidth;
+      targetEl.style.transform = "";
+      targetEl.style.opacity = "";
+      setTimeout(() => {
+        if (targetEl && !targetEl.classList.contains("dragging")) {
+          targetEl.style.transition = "";
+        }
+      }, 360);
     };
     const onStart = (x, y, target) => {
       if (shouldIgnoreTarget && shouldIgnoreTarget(target)) return;
@@ -80,7 +74,11 @@
         if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           dragMode = "swipe";
           activeDragEl = resolveDragEl();
-          activeDragEl?.classList.add("dragging");
+          if (activeDragEl) {
+            activeDragEl.classList.remove("cal-enter", "subtab-slide-in");
+            activeDragEl.style.transition = "none";
+            activeDragEl.classList.add("dragging");
+          }
         } else if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
           dragActive = false;
           return;
@@ -90,13 +88,12 @@
         if (e && e.cancelable) e.preventDefault();
         lastDx = dx;
         const canMove = (dx > 0 && canPrev()) || (dx < 0 && canNext());
-        lastOffset = canMove ? Math.max(-96, Math.min(96, dx * 0.52)) : Math.max(-32, Math.min(32, dx * 0.16));
-        lastOp = canMove ? Math.max(0.68, 1 - Math.abs(lastOffset) / 280) : 0.9;
+        lastOffset = canMove ? Math.max(-96, Math.min(96, dx * 0.52)) : Math.max(-44, Math.min(44, dx * 0.22));
+        lastOp = canMove ? Math.max(0.68, 1 - Math.abs(lastOffset) / 280) : Math.max(0.84, 1 - Math.abs(lastOffset) / 260);
         if (activeDragEl) {
           activeDragEl.style.transform = `translateX(${lastOffset.toFixed(1)}px)`;
           activeDragEl.style.opacity = lastOp.toFixed(2);
         }
-        showBadge(dx);
       }
     };
     const onEnd = () => {
@@ -111,16 +108,12 @@
       dragMode = "";
       activeDragEl = null;
       elToReset?.classList.remove("dragging");
-      hideBadge();
       if (wasSwipe) {
         if (onSuppressClick) onSuppressClick();
         const switched = (dx > 48 || (fast && dx > 0))
           ? (canPrev() && onPrev(snapMeta))
           : ((dx < -48 || (fast && dx < 0)) ? (canNext() && onNext(snapMeta)) : false);
-        if (!switched && elToReset) {
-          elToReset.style.transform = "";
-          elToReset.style.opacity = "";
-        }
+        if (!switched) bounceBack(elToReset);
       }
     };
 
@@ -154,7 +147,6 @@
     paneEl.addEventListener("touchcancel", onEnd, optPassive);
 
     return () => {
-      hideBadge();
       if (ac) ac.abort();
     };
   }

@@ -30,6 +30,7 @@
         "assets/js/starred-modal.js",
         "assets/js/starred-table.js",
         "assets/js/starred-ui.js",
+        "assets/js/cal-modal.js",
         "assets/js/page-sport.js",
       ],
     },
@@ -165,6 +166,8 @@
       try { GS.cleanupActivePage(); } catch (_) {}
       GS.cleanupActivePage = null;
     }
+    core.closeHeaderSearch?.();
+    core.syncHeaderSearchBtn?.();
     document.querySelectorAll?.("body > #starred-mgr-panel, body > #subtab-swipe-badge").forEach(n => n.remove?.());
 
     const subDock = document.getElementById("bottom-subtabs");
@@ -352,6 +355,7 @@
     activePageKey = document.body.dataset.page || "calendar";
     core.initTheme();
     core.initBottomDockGuard();
+    core.initHeaderSearch?.();
     core.renderMeta();
     updateNavHighlight(activePageKey);
     initPullToRefresh();

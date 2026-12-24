@@ -194,6 +194,78 @@ a.fit-link:hover { background: rgba(2, 132, 199, 0.20); }
   border-color: var(--ink-solid);
   color: var(--ink-solid-text);
 }
+.hist-q-chip {
+  background: var(--card-inner);
+  border-color: rgba(252, 82, 0, 0.35);
+  color: var(--strava);
+}
+.hdr-search-btn { width: 36px; padding: 0; position: relative; }
+.hdr-search-btn.has-query::after {
+  content: "";
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--strava);
+  border: 1.5px solid #ffffff;
+}
+.hdr-search-pop {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: min(460px, 100%);
+  margin: 8px 0 0 auto;
+  padding: 6px 8px 6px 14px;
+  border-radius: 999px;
+  background: var(--modal-bg);
+  backdrop-filter: blur(28px) saturate(160%);
+  -webkit-backdrop-filter: blur(28px) saturate(160%);
+  border: 1px solid var(--header-border);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.24);
+}
+.hdr-search-pop[hidden] { display: none; }
+.hdr-search-ico { width: 15px; height: 15px; opacity: 0.65; flex-shrink: 0; }
+.hdr-search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-strong);
+  font-family: inherit;
+  font-size: 0.86rem;
+  outline: none;
+}
+.hdr-search-input::placeholder { color: var(--muted-soft); }
+.hdr-search-clear {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 0;
+  background: var(--card-2);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.hdr-search-clear[hidden] { display: none; }
+.hdr-search-go {
+  appearance: none;
+  height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ink-solid);
+  color: var(--ink-solid-text);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  flex-shrink: 0;
+}
 
 .input-ctl {
   background: var(--input-bg);
@@ -217,6 +289,16 @@ select.input-ctl option { background: #ffffff; color: #18181b; }
 [data-theme="dark"] select.input-ctl option { background: #1f1c1a; color: #f5f5f4; }
 
 .pager { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 6px; margin-top: 16px; }
+.pager-compact { gap: 12px; }
+.pager-frac {
+  min-width: 52px;
+  text-align: center;
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-strong);
+  letter-spacing: 0.02em;
+}
 .page-btn {
   appearance: none;
   display: inline-flex;

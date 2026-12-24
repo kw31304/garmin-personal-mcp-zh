@@ -44,22 +44,29 @@
       </div>`;
   }
 
-  function openCalDetailModal({ mode, dateIso, actIdx = 0, acts = [], health = null }) {
+  function openCalDetailModal({ mode, dateIso, actIdx = 0, acts = [], health = null, items = null, healthByDate = null }) {
     closeCalModal();
     const selActs = Array.isArray(acts) ? acts : [];
     const selHealth = health || null;
-    const selTitle = formatDayTitle(dateIso);
+    const isListMode = Array.isArray(items) && items.length > 0;
 
     const slides = [];
-    if (selHealth) slides.push({ mode: "health", actIdx: -1, label: "Garmin 健康數據" });
-    selActs.forEach((a, idx) => {
-      slides.push({ mode: "activity", actIdx: idx, label: a.name || a.type || "運動詳情" });
-    });
+    if (isListMode) {
+      items.forEach((a, idx) => {
+        const d = a.date || (a.start_date_local || "").slice(0, 10);
+        slides.push({ mode: "activity", actIdx: idx, act: a, dateIso: d, label: a.name || a.type || "運動詳情" });
+      });
+    } else {
+      if (selHealth) slides.push({ mode: "health", actIdx: -1, dateIso, label: "Garmin 健康數據" });
+      selActs.forEach((a, idx) => {
+        slides.push({ mode: "activity", actIdx: idx, act: a, dateIso, label: a.name || a.type || "運動詳情" });
+      });
+    }
     if (!slides.length) return;
 
-    let curSlideIdx = slides.findIndex(s =>
-      s.mode === mode && (mode === "health" || s.actIdx === actIdx)
-    );
+    let curSlideIdx = isListMode
+      ? Math.max(0, Math.min(slides.length - 1, Number(actIdx || 0)))
+      : slides.findIndex(s => s.mode === mode && (mode === "health" || s.actIdx === actIdx));
     if (curSlideIdx < 0) curSlideIdx = 0;
 
     const backdrop = document.createElement("div");
@@ -74,7 +81,6 @@
           <div class="mgr-modal-head" id="cal-modal-head"></div>
           <div class="mgr-modal-body" id="cal-modal-body"></div>
         </div>
-        <div class="cal-swipe-badge" id="cal-modal-swipe-badge"></div>
       </div>`;
     document.body.appendChild(backdrop);
 
@@ -82,24 +88,32 @@
     const slideWrapEl = backdrop.querySelector("#cal-modal-slide-wrap");
     const headEl = backdrop.querySelector("#cal-modal-head");
     const bodyEl = backdrop.querySelector("#cal-modal-body");
-    const swipeBadgeEl = backdrop.querySelector("#cal-modal-swipe-badge");
     let dismissTimer = null;
     let enterTimer = null;
 
     function buildSlideMarkup(slideIdx) {
       const s = slides[slideIdx];
-      const pagerHtml = slides.length > 1 ? `
-        <div class="cal-modal-pager">
-          <div class="cal-modal-dots" role="tablist" aria-label="切換當日詳情">
+      const slideDateIso = s.dateIso || dateIso || "";
+      const selTitle = slideDateIso ? formatDayTitle(slideDateIso) : "";
+      const slideHealth = healthByDate ? (healthByDate[slideDateIso] || null) : selHealth;
+      const pagerNavHtml = slides.length > 12
+        ? `<div class="cal-modal-dots">
+            <button type="button" class="cal-modal-pill cal-modal-close" data-slide-to="${Math.max(0, slideIdx - 1)}" ${slideIdx <= 0 ? "disabled" : ""} aria-label="上一筆">${ico("chevron-left", "ico ico-sm")}</button>
+            <button type="button" class="cal-modal-pill cal-modal-close" data-slide-to="${Math.min(slides.length - 1, slideIdx + 1)}" ${slideIdx >= slides.length - 1 ? "disabled" : ""} aria-label="下一筆">${ico("chevron-right", "ico ico-sm")}</button>
+          </div>`
+        : `<div class="cal-modal-dots" role="tablist" aria-label="切換當日詳情">
             ${slides.map((item, i) => `
               <button type="button" class="cal-modal-dot${i === slideIdx ? " active" : ""}" data-slide-to="${i}" title="${esc(item.label)}" aria-label="切換至${esc(item.label)}" aria-selected="${i === slideIdx ? "true" : "false"}"></button>
             `).join("")}
-          </div>
-          <span class="cal-modal-pager-meta">${slideIdx + 1} / ${slides.length} · 左右滑動切換</span>
+          </div>`;
+      const pagerHtml = slides.length > 1 ? `
+        <div class="cal-modal-pager">
+          ${pagerNavHtml}
+          <span class="cal-modal-pager-meta">${slideIdx + 1} / ${slides.length}</span>
         </div>` : "";
 
       if (s.mode === "activity") {
-        const act = selActs[s.actIdx];
+        const act = s.act || selActs[s.actIdx];
         const startTime = (act.start_date_local || "").slice(11, 16);
         const calText = act.calories !== null && act.calories !== undefined
           ? `${Number(act.calories).toLocaleString()} kcal`
@@ -118,15 +132,15 @@
           <h3 class="cal-modal-title">${esc(act.name || act.type || "運動詳情")}</h3>
           ${pagerHtml}`;
 
-        const quickHealthHtml = selHealth ? `
+        const quickHealthHtml = slideHealth ? `
           <div class="cal-modal-health-strip">
             <div class="cal-modal-health-head"><span>當日 Garmin 健康快照</span></div>
             <div class="cal-modal-health-inline">
-              <span>睡眠 <strong>${selHealth.sl_h !== undefined ? `${selHealth.sl_h} hr` : "—"}</strong></span>
-              <span>HRV <strong>${selHealth.hrv !== undefined ? `${selHealth.hrv} ms` : "—"}</strong></span>
-              <span>靜心 <strong>${selHealth.rhr !== undefined ? `${selHealth.rhr} bpm` : "—"}</strong></span>
-              <span>總熱量 <strong>${selHealth.cal_tot !== undefined ? `${selHealth.cal_tot.toLocaleString()} kcal` : "—"}</strong></span>
-              ${selHealth.epoc !== undefined ? `<span>EPOC <strong>${selHealth.epoc}</strong></span>` : ""}
+              <span>睡眠 <strong>${slideHealth.sl_h !== undefined ? `${slideHealth.sl_h} hr` : "—"}</strong></span>
+              <span>HRV <strong>${slideHealth.hrv !== undefined ? `${slideHealth.hrv} ms` : "—"}</strong></span>
+              <span>靜心 <strong>${slideHealth.rhr !== undefined ? `${slideHealth.rhr} bpm` : "—"}</strong></span>
+              <span>總熱量 <strong>${slideHealth.cal_tot !== undefined ? `${slideHealth.cal_tot.toLocaleString()} kcal` : "—"}</strong></span>
+              ${slideHealth.epoc !== undefined ? `<span>EPOC <strong>${slideHealth.epoc}</strong></span>` : ""}
             </div>
           </div>` : "";
 
@@ -169,7 +183,7 @@
           </div>
         </div>` : "";
 
-      return { headHtml, bodyHtml: `${buildHealthChipsHtml(selHealth)}${actBackChips}` };
+      return { headHtml, bodyHtml: `${buildHealthChipsHtml(slideHealth)}${actBackChips}` };
     }
 
     function renderSlide(nextIdx, dir) {
@@ -243,25 +257,6 @@
     let gActive = false, gAxis = "", gStartX = 0, gStartY = 0, gStartTime = 0;
     let gLastDx = 0, gLastDy = 0, gStartedInHead = false, gBodyAtTop = true;
 
-    const hideSwipeBadge = () => {
-      if (!swipeBadgeEl) return;
-      swipeBadgeEl.className = "cal-swipe-badge";
-      swipeBadgeEl.textContent = "";
-    };
-    const showSwipeBadge = dx => {
-      if (!swipeBadgeEl || Math.abs(dx) < 20) { hideSwipeBadge(); return; }
-      const isPrev = dx > 0;
-      const valid = isPrev ? curSlideIdx > 0 : curSlideIdx < slides.length - 1;
-      const sideCls = isPrev ? "left" : "right";
-      if (valid) {
-        const target = slides[isPrev ? curSlideIdx - 1 : curSlideIdx + 1];
-        swipeBadgeEl.textContent = isPrev ? `◀ ${target.label}` : `${target.label} ▶`;
-      } else {
-        swipeBadgeEl.textContent = isPrev ? "已是第一筆" : "已是最後一筆";
-      }
-      swipeBadgeEl.className = `cal-swipe-badge show ${sideCls}${valid ? "" : " edge"}`;
-    };
-
     const onGestureStart = (x, y, target) => {
       if (dismissTimer) return;
       if (target && target.closest && target.closest("a, button, input, select, textarea")) return;
@@ -284,6 +279,7 @@
       if (!gAxis) {
         if (slides.length > 1 && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           gAxis = "x";
+          slideWrapEl.classList.remove("cal-enter");
           slideWrapEl.classList.add("dragging");
           slideWrapEl.style.transition = "none";
         } else if (dy > 10 && (gStartedInHead || gBodyAtTop) && Math.abs(dy) > Math.abs(dx) * 1.05) {
@@ -301,11 +297,10 @@
         if (e && e.cancelable) e.preventDefault();
         gLastDx = dx;
         const canMove = (dx > 0 && curSlideIdx > 0) || (dx < 0 && curSlideIdx < slides.length - 1);
-        const off = canMove ? Math.max(-110, Math.min(110, dx * 0.56)) : Math.max(-34, Math.min(34, dx * 0.16));
-        const op = canMove ? Math.max(0.62, 1 - Math.abs(off) / 280) : 0.9;
+        const off = canMove ? Math.max(-110, Math.min(110, dx * 0.56)) : Math.max(-44, Math.min(44, dx * 0.22));
+        const op = canMove ? Math.max(0.62, 1 - Math.abs(off) / 280) : Math.max(0.84, 1 - Math.abs(off) / 260);
         slideWrapEl.style.transform = `translateX(${off.toFixed(1)}px)`;
         slideWrapEl.style.opacity = op.toFixed(2);
-        showSwipeBadge(dx);
       } else if (gAxis === "y-close") {
         if (e && e.cancelable) e.preventDefault();
         gLastDy = Math.max(0, dy);
@@ -323,7 +318,6 @@
       const elapsed = Math.max(1, Date.now() - gStartTime);
       gActive = false;
       gAxis = "";
-      hideSwipeBadge();
 
       if (axis === "x") {
         slideWrapEl.classList.remove("dragging");
@@ -333,7 +327,8 @@
         } else if ((dx < -48 || (fast && dx < 0)) && curSlideIdx < slides.length - 1) {
           renderSlide(curSlideIdx + 1, "next");
         } else {
-          slideWrapEl.style.transition = "transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease";
+          slideWrapEl.style.transition = "transform 0.34s cubic-bezier(0.22, 1.28, 0.36, 1), opacity 0.22s ease";
+          void slideWrapEl.offsetWidth;
           slideWrapEl.style.transform = "";
           slideWrapEl.style.opacity = "";
         }
