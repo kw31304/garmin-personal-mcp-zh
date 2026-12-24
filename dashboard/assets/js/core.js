@@ -282,7 +282,8 @@
           if (target.closest(
             "input, textarea, select, option, " +
             ".seg-map-box, #seg-leaflet-map, .gm-style, .seg-elev-wrap, " +
-            ".svg-chart-wrap, .table-wrap, .subtabs, .grp-pills-bar, " +
+            ".chart-wrap, .chart-svg, .ratio-bar, .donut-svg, .cat-bars, " +
+            ".table-wrap, .subtabs, .grp-pills-bar, " +
             ".mgr-modal-backdrop, #starred-mgr-panel"
           )) return true;
           const histStage = target.closest(".hist-stage");

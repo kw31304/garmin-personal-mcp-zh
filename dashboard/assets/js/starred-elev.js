@@ -183,16 +183,43 @@
       };
       let elevDragging = false;
       elevSvg.addEventListener("pointerdown", e => {
+        if (e.pointerType === "touch") return;
         elevDragging = true;
         syncAtIdx(idxFromClientX(e.clientX), true);
       });
       elevSvg.addEventListener("pointermove", e => {
+        if (e.pointerType === "touch") return;
         if (e.pointerType !== "mouse" && !elevDragging) return;
         syncAtIdx(idxFromClientX(e.clientX), true);
       });
       elevSvg.addEventListener("pointerup", () => { elevDragging = false; });
       elevSvg.addEventListener("pointercancel", () => { elevDragging = false; clearSync(true); });
       elevSvg.addEventListener("mouseleave", () => { elevDragging = false; clearSync(true); });
+
+      let eTouchStartX = 0, eTouchStartY = 0, eTouchScrubbing = false;
+      elevSvg.addEventListener("touchstart", e => {
+        const t = e.touches && e.touches[0];
+        if (!t) return;
+        eTouchStartX = t.clientX;
+        eTouchStartY = t.clientY;
+        eTouchScrubbing = false;
+        syncAtIdx(idxFromClientX(t.clientX), true);
+      }, { passive: true });
+      elevSvg.addEventListener("touchmove", e => {
+        const t = e.touches && e.touches[0];
+        if (!t) return;
+        const dx = t.clientX - eTouchStartX;
+        const dy = t.clientY - eTouchStartY;
+        if (!eTouchScrubbing && Math.abs(dx) > 6 && Math.abs(dx) > Math.abs(dy)) {
+          eTouchScrubbing = true;
+        }
+        if (eTouchScrubbing) {
+          if (e.cancelable) e.preventDefault();
+          syncAtIdx(idxFromClientX(t.clientX), true);
+        }
+      }, { passive: false });
+      elevSvg.addEventListener("touchend", () => { eTouchScrubbing = false; }, { passive: true });
+      elevSvg.addEventListener("touchcancel", () => { eTouchScrubbing = false; clearSync(true); }, { passive: true });
     }
 
     return {
