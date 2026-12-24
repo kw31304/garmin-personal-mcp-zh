@@ -165,6 +165,7 @@
 
     const renderManagerPanel = () => {
       if (!mgrPanel) return;
+      if (mgrOpen && mgrPanel.parentNode !== document.body) document.body.appendChild(mgrPanel);
       document.body?.classList?.toggle("mgr-open", mgrOpen);
       el.querySelector("#starred-mgr-btn")?.classList.toggle("active", mgrOpen);
       mgrPanel.style.display = mgrOpen ? "flex" : "none";

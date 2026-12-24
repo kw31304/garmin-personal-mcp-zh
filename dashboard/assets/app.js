@@ -171,6 +171,7 @@
     core.syncHeaderSearchBtn?.();
     GS.calModal?.close?.();
     GS.starredDetailModal?.close?.();
+    document.body?.classList?.remove("mgr-open");
     document.querySelectorAll?.("body > #starred-mgr-panel").forEach(n => n.remove?.());
 
     const subDock = document.getElementById("bottom-subtabs");
