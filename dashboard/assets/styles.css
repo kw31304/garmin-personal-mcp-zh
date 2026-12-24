@@ -193,7 +193,7 @@ html, body {
   margin: 0;
   padding: 0;
   width: 100%;
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
   background: var(--bg);
   color: var(--text);
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
@@ -696,7 +696,9 @@ body[data-page="health"] .page-head .subtabs {
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
 body[data-page="sport"] main,
-body[data-page="health"] main {
+body[data-page="health"] main,
+body[data-page="calendar"] main,
+body[data-page="sync"] main {
   touch-action: pan-y;
 }
 
@@ -1925,7 +1927,7 @@ body[data-page="calendar"] .cal-cell {
   .hl-sync-card { padding: 12px 12px 10px; }
 }
 /* ---------------- 資料表格、年份篩選與控制膠囊 ---------------- */
-.table-wrap { width: 100%; overflow-x: auto; }
+.table-wrap { width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
 th, td {
   text-align: left;

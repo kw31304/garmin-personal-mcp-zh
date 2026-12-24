@@ -168,7 +168,8 @@
     }
     core.closeHeaderSearch?.();
     core.syncHeaderSearchBtn?.();
-    document.querySelectorAll?.("body > #starred-mgr-panel, body > #subtab-swipe-badge").forEach(n => n.remove?.());
+    GS.calModal?.close?.();
+    document.querySelectorAll?.("body > #starred-mgr-panel").forEach(n => n.remove?.());
 
     const subDock = document.getElementById("bottom-subtabs");
     if (subDock) subDock.innerHTML = "";
@@ -184,6 +185,11 @@
 
     const mainEl = document.querySelector("main");
     if (mainEl) {
+      if (typeof mainEl._subtabSwipeCleanup === "function") {
+        try { mainEl._subtabSwipeCleanup(); } catch (_) {}
+        mainEl._subtabSwipeCleanup = null;
+      }
+      mainEl._activateSubtab = null;
       mainEl.id = cfg.rootId;
       mainEl.innerHTML = "";
     }

@@ -1,5 +1,5 @@
 /* ---------------- 資料表格、年份篩選與控制膠囊 ---------------- */
-.table-wrap { width: 100%; overflow-x: auto; }
+.table-wrap { width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
 th, td {
   text-align: left;
