@@ -31,7 +31,7 @@
 
   function bindHorizontalSwipe(opts) {
     const {
-      paneEl, badgeEl,
+      paneEl, getDragEl, badgeEl,
       canPrev, canNext,
       prevLabel, nextLabel,
       edgePrevLabel, edgeNextLabel,
@@ -39,12 +39,14 @@
       onSuppressClick,
       shouldIgnoreTarget,
     } = opts;
-    if (!paneEl) return;
+    if (!paneEl) return () => {};
 
-    let dragActive = false, dragMode = "", startX = 0, startY = 0, lastDx = 0, lastOffset = 0, lastOp = 1;
+    let dragActive = false, dragMode = "", startX = 0, startY = 0, startTime = 0, lastDx = 0, lastOffset = 0, lastOp = 1;
+    let activeDragEl = null;
+    const resolveDragEl = () => (typeof getDragEl === "function" ? getDragEl() : paneEl) || paneEl;
     const hideBadge = () => {
       if (!badgeEl) return;
-      badgeEl.className = "cal-swipe-badge";
+      badgeEl.className = badgeEl.dataset.baseClass || "cal-swipe-badge";
       badgeEl.textContent = "";
     };
     const showBadge = dx => {
@@ -52,10 +54,11 @@
       const isPrev = dx > 0;
       const valid = isPrev ? canPrev() : canNext();
       const sideCls = isPrev ? "left" : "right";
+      const baseCls = badgeEl.dataset.baseClass || "cal-swipe-badge";
       badgeEl.textContent = valid
         ? (isPrev ? prevLabel() : nextLabel())
         : (isPrev ? (edgePrevLabel || "已是最前") : (edgeNextLabel || "已是最後"));
-      badgeEl.className = `cal-swipe-badge show ${sideCls}${valid ? "" : " edge"}`;
+      badgeEl.className = `${baseCls} show ${sideCls}${valid ? "" : " edge"}`;
     };
     const onStart = (x, y, target) => {
       if (shouldIgnoreTarget && shouldIgnoreTarget(target)) return;
@@ -63,9 +66,11 @@
       dragMode = "";
       startX = x;
       startY = y;
+      startTime = Date.now();
       lastDx = 0;
       lastOffset = 0;
       lastOp = 1;
+      activeDragEl = resolveDragEl();
     };
     const onMove = (x, y, e) => {
       if (!dragActive) return;
@@ -74,7 +79,8 @@
       if (!dragMode) {
         if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.2) {
           dragMode = "swipe";
-          paneEl.classList.add("dragging");
+          activeDragEl = resolveDragEl();
+          activeDragEl?.classList.add("dragging");
         } else if (Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx)) {
           dragActive = false;
           return;
@@ -86,8 +92,10 @@
         const canMove = (dx > 0 && canPrev()) || (dx < 0 && canNext());
         lastOffset = canMove ? Math.max(-96, Math.min(96, dx * 0.52)) : Math.max(-32, Math.min(32, dx * 0.16));
         lastOp = canMove ? Math.max(0.68, 1 - Math.abs(lastOffset) / 280) : 0.9;
-        paneEl.style.transform = `translateX(${lastOffset.toFixed(1)}px)`;
-        paneEl.style.opacity = lastOp.toFixed(2);
+        if (activeDragEl) {
+          activeDragEl.style.transform = `translateX(${lastOffset.toFixed(1)}px)`;
+          activeDragEl.style.opacity = lastOp.toFixed(2);
+        }
         showBadge(dx);
       }
     };
@@ -95,46 +103,60 @@
       if (!dragActive && dragMode !== "swipe") return;
       const wasSwipe = dragMode === "swipe";
       const dx = lastDx;
+      const elapsed = Math.max(1, Date.now() - startTime);
+      const fast = elapsed < 240 && Math.abs(dx) > 30;
       const snapMeta = { offset: lastOffset, opacity: lastOp };
+      const elToReset = activeDragEl;
       dragActive = false;
       dragMode = "";
-      paneEl.classList.remove("dragging");
+      activeDragEl = null;
+      elToReset?.classList.remove("dragging");
       hideBadge();
       if (wasSwipe) {
         if (onSuppressClick) onSuppressClick();
-        const switched = dx > 48
+        const switched = (dx > 48 || (fast && dx > 0))
           ? (canPrev() && onPrev(snapMeta))
-          : (dx < -48 ? (canNext() && onNext(snapMeta)) : false);
-        if (!switched) {
-          paneEl.style.transform = "";
-          paneEl.style.opacity = "";
+          : ((dx < -48 || (fast && dx < 0)) ? (canNext() && onNext(snapMeta)) : false);
+        if (!switched && elToReset) {
+          elToReset.style.transform = "";
+          elToReset.style.opacity = "";
         }
       }
     };
+
+    const ac = typeof AbortController === "function" ? new AbortController() : null;
+    const optNormal = ac ? { signal: ac.signal } : undefined;
+    const optPassive = ac ? { passive: true, signal: ac.signal } : { passive: true };
+    const optActive = ac ? { passive: false, signal: ac.signal } : { passive: false };
 
     paneEl.addEventListener("pointerdown", e => {
       if (e.pointerType === "touch") return;
       if (e.button !== 0) return;
       onStart(e.clientX, e.clientY, e.target);
-    });
+    }, optNormal);
     paneEl.addEventListener("pointermove", e => {
       if (e.pointerType === "touch") return;
       onMove(e.clientX, e.clientY, e);
-    });
-    paneEl.addEventListener("pointerup", onEnd);
-    paneEl.addEventListener("pointercancel", onEnd);
-    paneEl.addEventListener("pointerleave", onEnd);
+    }, optNormal);
+    paneEl.addEventListener("pointerup", onEnd, optNormal);
+    paneEl.addEventListener("pointercancel", onEnd, optNormal);
+    paneEl.addEventListener("pointerleave", onEnd, optNormal);
 
     paneEl.addEventListener("touchstart", e => {
       const t = e.touches && e.touches[0];
       if (t) onStart(t.clientX, t.clientY, e.target);
-    }, { passive: true });
+    }, optPassive);
     paneEl.addEventListener("touchmove", e => {
       const t = e.touches && e.touches[0];
       if (t) onMove(t.clientX, t.clientY, e);
-    }, { passive: false });
-    paneEl.addEventListener("touchend", onEnd, { passive: true });
-    paneEl.addEventListener("touchcancel", onEnd, { passive: true });
+    }, optActive);
+    paneEl.addEventListener("touchend", onEnd, optPassive);
+    paneEl.addEventListener("touchcancel", onEnd, optPassive);
+
+    return () => {
+      hideBadge();
+      if (ac) ac.abort();
+    };
   }
 
   GS.swipe = {

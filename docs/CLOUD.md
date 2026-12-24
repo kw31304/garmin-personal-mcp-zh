@@ -12,7 +12,7 @@
 - **Secret 金鑰託管**：`GARMIN_PERSONAL_API_KEY`、`STRAVA_*`、`GOOGLE_MAPS_API_KEY`、`DASHBOARD_PASSCODE` 與 `CRON_SECRET` 全數存於 Vercel **Secret** 環境變數，不進前端或 Git 版控。
 - **自訂密碼登入畫面（Cookie Session）**：保護全部 HTML 頁面、`/assets/data.js` 與同步 API，登入後於瀏覽器／iPhone PWA 保持 30 天免重複輸入。
 - **Google Maps 網域白名單**：上線取得 `https://<你的專案>.vercel.app` 後，即可在 Google Cloud Console 將 `GOOGLE_MAPS_API_KEY` 的應用程式限制鎖定為該網域，防止外部盜用。
-- **從頭雲端補抓＋排程接力**：首次按「同步」會透過 `max_seconds` 安全斷點先行保存進度至 Private Blob，再由 `vercel.json` 定義的 `*/15 * * * *` 排程（`/api/cron/sync`）持續把所有歷史資料接力抓齊。
+- **從頭雲端補抓＋排程接力＋自動快取升級**：首次按「同步」會透過 `max_seconds` 安全斷點先行保存進度至 Private Blob，再由 `vercel.json` 定義的 `*/15 * * * *` 排程（`/api/cron/sync`）持續把所有歷史資料接力抓齊；每次版本更新若調整聚合格式（例如新增活動鄉鎮 `geo_cache.json` 解析），首次載入時即會自動從 `archive.tar.gz` 升級並回寫新版 `payload.json.gz`。
 
 ### 部署步驟
 1. 將專案推送至 GitHub（個人資料夾與 `.env` 均已由 `.gitignore` 排除）。

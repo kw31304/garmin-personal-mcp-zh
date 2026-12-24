@@ -631,11 +631,67 @@ img.ico-raw {
   filter: none;
   opacity: 1;
 }
-.subpanel { display: none; }
+.subpanel { display: none; will-change: transform, opacity; }
 .subpanel.active { display: block; animation: fadeInPanel 0.2s ease both; }
+.subpanel.dragging { transition: none; }
+.subpanel.active.subtab-slide-in { animation: subtabSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @keyframes fadeInPanel {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: translateY(0); }
+}
+@keyframes subtabSlideIn {
+  from { opacity: 0.25; transform: translateX(var(--sub-enter-x, 22%)); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---------------- Unwrapped Stage & Sticky Subtabs (Sport / Health) ---------------- */
+body[data-page="sport"] .header,
+body[data-page="health"] .header {
+  margin-bottom: 12px;
+}
+body[data-page="sport"] .glass-stage,
+body[data-page="health"] .glass-stage {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 0;
+  box-shadow: none;
+}
+body[data-page="sport"] .page-head-copy,
+body[data-page="health"] .page-head-copy {
+  display: none;
+}
+body[data-page="sport"] .page-head,
+body[data-page="health"] .page-head {
+  position: sticky;
+  top: 72px;
+  z-index: 22;
+  justify-content: center;
+  margin-bottom: 14px;
+  pointer-events: none;
+}
+body[data-page="sport"] .page-head .subtabs,
+body[data-page="health"] .page-head .subtabs {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.76);
+  backdrop-filter: blur(24px) saturate(160%);
+  -webkit-backdrop-filter: blur(24px) saturate(160%);
+  box-shadow: 0 10px 28px rgba(34, 22, 12, 0.14), inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+[data-theme="dark"] body[data-page="sport"] .page-head .subtabs,
+[data-theme="dark"] body[data-page="health"] .page-head .subtabs {
+  background: rgba(34, 30, 27, 0.80);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+body[data-page="sport"] main,
+body[data-page="health"] main {
+  touch-action: pan-y;
+}
+.subtab-swipe-badge {
+  position: fixed;
+  z-index: 42;
 }
 
 /* ---------------- Bottom Floating Glass Capsule Dock ---------------- */
@@ -2368,8 +2424,14 @@ details summary::-webkit-details-marker { display: none; }
   .brand h1 { font-size: 0.90rem; }
   .brand-avatar { width: 32px; height: 32px; }
   .glass-stage { padding: 16px 14px 18px; border-radius: 22px; }
-  body[data-page="calendar"] .glass-stage { padding: 0; border-radius: 0; }
-  body[data-page="calendar"] .header { margin-bottom: 8px; }
+  body[data-page="calendar"] .glass-stage,
+  body[data-page="sport"] .glass-stage,
+  body[data-page="health"] .glass-stage { padding: 0; border-radius: 0; }
+  body[data-page="calendar"] .header,
+  body[data-page="sport"] .header,
+  body[data-page="health"] .header { margin-bottom: 8px; }
+  body[data-page="sport"] .page-head,
+  body[data-page="health"] .page-head { top: 58px; margin-bottom: 12px; }
   body[data-page="calendar"] .cal-toolbar { margin-bottom: 8px; }
   body[data-page="calendar"] .cal-dow { padding: 0 0 4px; font-size: 0.70rem; }
   body[data-page="calendar"] .cal-bottom-scroll { margin-top: 8px; padding-top: 10px; }
@@ -2432,7 +2494,7 @@ details summary::-webkit-details-marker { display: none; }
 /* ---------------- Recovery Synchronized Chart Stack ---------------- */
 .hl-sync-bar {
   position: sticky;
-  top: 66px;
+  top: 122px;
   z-index: 12;
   margin-top: 16px;
   padding: 10px 14px;
@@ -2489,7 +2551,7 @@ details summary::-webkit-details-marker { display: none; }
   font-size: 0.76rem;
 }
 @media (max-width: 640px) {
-  .hl-sync-bar { top: 56px; padding: 8px 10px; gap: 6px; }
+  .hl-sync-bar { top: 108px; padding: 8px 10px; gap: 6px; }
   .hl-sync-chip { font-size: 0.70rem; padding: 2px 7px; }
   .hl-sync-card { padding: 12px 12px 10px; }
 }

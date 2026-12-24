@@ -158,6 +158,11 @@
     const initialSub = hasSaved ? savedSub : (Array.isArray(tabs) && tabs[0] ? tabs[0].id : "");
     activeSubtab = initialSub;
 
+    if (typeof contentRoot._subtabSwipeCleanup === "function") {
+      try { contentRoot._subtabSwipeCleanup(); } catch (_) {}
+      contentRoot._subtabSwipeCleanup = null;
+    }
+
     if (dockSlot && Array.isArray(tabs)) {
       dockSlot.innerHTML = tabs.map(t => {
         const isAct = t.id === initialSub;
@@ -169,29 +174,132 @@
     if (initialSub) {
       contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${initialSub}`));
     }
+
+    let slideTimer = null;
+    const activateSubtab = (target, opts = {}) => {
+      if (!target || !Array.isArray(tabs) || !tabs.some(t => t.id === target)) return false;
+      if (target === activeSubtab) {
+        setDocScrollY(0, true);
+        saveScrollNow(pageKey);
+        return false;
+      }
+      saveScrollNow(pageKey);
+      const prevPanel = contentRoot.querySelector(".subpanel.active");
+      if (prevPanel) {
+        prevPanel.classList.remove("dragging", "subtab-slide-in");
+        prevPanel.style.transform = "";
+        prevPanel.style.opacity = "";
+        prevPanel.style.removeProperty("--sub-enter-x");
+      }
+      activeSubtab = target;
+      ssSet(`gs_subtab_${pageKey}`, target);
+      tabHost.querySelectorAll(".subtab-btn").forEach(b => {
+        const on = b.dataset.sub === target;
+        b.classList.toggle("active", on);
+        b.setAttribute("aria-selected", on ? "true" : "false");
+      });
+      contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${target}`));
+      const nextPanel = contentRoot.querySelector(".subpanel.active");
+      if (nextPanel && opts.dir) {
+        if (slideTimer) { clearTimeout(slideTimer); slideTimer = null; }
+        nextPanel.classList.remove("subtab-slide-in");
+        nextPanel.style.setProperty("--sub-enter-x", opts.dir === "prev" ? "-22%" : "22%");
+        void nextPanel.offsetWidth;
+        nextPanel.classList.add("subtab-slide-in");
+        slideTimer = setTimeout(() => {
+          nextPanel.classList.remove("subtab-slide-in");
+          nextPanel.style.removeProperty("--sub-enter-x");
+        }, 260);
+      }
+      restoreScrollNow(pageKey, target);
+      if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {
+        window.dispatchEvent(new CustomEvent("gs:subtabchange", { detail: { subtab: target } }));
+      }
+      return true;
+    };
+
     tabHost.querySelectorAll(".subtab-btn").forEach(btn => {
       btn.addEventListener("click", () => {
-        const target = btn.dataset.sub;
-        if (target === activeSubtab) {
-          setDocScrollY(0, true);
-          saveScrollNow(pageKey);
-          return;
-        }
-        saveScrollNow(pageKey);
-        activeSubtab = target;
-        ssSet(`gs_subtab_${pageKey}`, target);
-        tabHost.querySelectorAll(".subtab-btn").forEach(b => {
-          const on = b === btn;
-          b.classList.toggle("active", on);
-          b.setAttribute("aria-selected", on ? "true" : "false");
-        });
-        contentRoot.querySelectorAll(".subpanel").forEach(p => p.classList.toggle("active", p.id === `sub-${target}`));
-        restoreScrollNow(pageKey, target);
-        if (typeof CustomEvent === "function" && typeof window.dispatchEvent === "function") {
-          window.dispatchEvent(new CustomEvent("gs:subtabchange", { detail: { subtab: target } }));
-        }
+        activateSubtab(btn.dataset.sub);
       });
     });
+
+    if (Array.isArray(tabs) && tabs.length > 1 && GS.swipe && typeof GS.swipe.bindHorizontalSwipe === "function") {
+      let badgeEl = document.getElementById("subtab-swipe-badge");
+      if (!badgeEl && document.body && typeof document.createElement === "function") {
+        badgeEl = document.createElement("div");
+        badgeEl.id = "subtab-swipe-badge";
+        badgeEl.className = "cal-swipe-badge subtab-swipe-badge";
+        badgeEl.dataset.baseClass = "cal-swipe-badge subtab-swipe-badge";
+        document.body.appendChild(badgeEl);
+      } else if (badgeEl) {
+        badgeEl.dataset.baseClass = "cal-swipe-badge subtab-swipe-badge";
+      }
+
+      let suppressNextClick = false;
+      const onCaptureClick = e => {
+        if (!suppressNextClick) return;
+        suppressNextClick = false;
+        e.preventDefault();
+        e.stopPropagation();
+      };
+      contentRoot.addEventListener("click", onCaptureClick, true);
+
+      const getIdx = () => tabs.findIndex(t => t.id === activeSubtab);
+      const unbindSwipe = GS.swipe.bindHorizontalSwipe({
+        paneEl: contentRoot,
+        getDragEl: () => contentRoot.querySelector(".subpanel.active"),
+        badgeEl,
+        canPrev: () => getIdx() > 0,
+        canNext: () => {
+          const i = getIdx();
+          return i >= 0 && i < tabs.length - 1;
+        },
+        prevLabel: () => {
+          const i = getIdx();
+          return i > 0 ? `◀ ${tabs[i - 1].label}` : "";
+        },
+        nextLabel: () => {
+          const i = getIdx();
+          return (i >= 0 && i < tabs.length - 1) ? `${tabs[i + 1].label} ▶` : "";
+        },
+        edgePrevLabel: "已是第一個子分頁",
+        edgeNextLabel: "已是最後一個子分頁",
+        onPrev: () => {
+          const i = getIdx();
+          return i > 0 ? activateSubtab(tabs[i - 1].id, { dir: "prev" }) : false;
+        },
+        onNext: () => {
+          const i = getIdx();
+          return (i >= 0 && i < tabs.length - 1) ? activateSubtab(tabs[i + 1].id, { dir: "next" }) : false;
+        },
+        onSuppressClick: () => {
+          suppressNextClick = true;
+          setTimeout(() => { suppressNextClick = false; }, 80);
+        },
+        shouldIgnoreTarget: target => {
+          if (!target || !target.closest) return false;
+          if (target.closest(
+            "input, textarea, select, option, " +
+            ".seg-map-box, #seg-leaflet-map, .gm-style, .seg-elev-wrap, " +
+            ".svg-chart-wrap, .table-wrap, .subtabs, .grp-pills-bar, " +
+            ".mgr-modal-backdrop, #starred-mgr-panel"
+          )) return true;
+          const histStage = target.closest(".hist-stage");
+          if (histStage && histStage.closest(".subpanel")?.querySelector(".pager .page-btn")) {
+            return true;
+          }
+          return false;
+        },
+      });
+
+      contentRoot._subtabSwipeCleanup = () => {
+        if (slideTimer) { clearTimeout(slideTimer); slideTimer = null; }
+        contentRoot.removeEventListener("click", onCaptureClick, true);
+        if (typeof unbindSwipe === "function") unbindSwipe();
+        if (badgeEl && badgeEl.parentNode) badgeEl.parentNode.removeChild(badgeEl);
+      };
+    }
   }
 
   function renderMeta() {

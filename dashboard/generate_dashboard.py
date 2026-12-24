@@ -780,9 +780,9 @@ PAGE_SUBTABS: dict[str, list[tuple[str, str, str | None]]] = {
         ("sp-starred", "星號路段", "star"),
     ],
     "health": [
-        ("hl-sleep", "睡眠分析", None),
-        ("hl-recovery", "恢復與壓力", None),
-        ("hl-body", "步數與身體組成", None),
+        ("hl-sleep", "睡眠分析", "moon"),
+        ("hl-recovery", "恢復與壓力", "heart-pulse"),
+        ("hl-body", "步數與身體組成", "footprints"),
     ],
 }
 
@@ -903,6 +903,7 @@ PAGE_SCRIPTS: dict[str, list[str]] = {
     "health": [
         "assets/js/core.js",
         "assets/js/charts.js",
+        "assets/js/swipe.js",
         "assets/js/sync.js",
         "assets/js/page-health.js",
     ],

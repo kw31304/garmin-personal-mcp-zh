@@ -369,9 +369,9 @@
       }
     }
     bindSubtabs(el, [
-      { id: "hl-sleep", label: "睡眠分析" },
-      { id: "hl-recovery", label: "恢復與壓力" },
-      { id: "hl-body", label: "步數與身體組成" },
+      { id: "hl-sleep", label: "睡眠分析", icon: "moon" },
+      { id: "hl-recovery", label: "恢復與壓力", icon: "heart-pulse" },
+      { id: "hl-body", label: "步數與身體組成", icon: "footprints" },
     ]);
   }
 

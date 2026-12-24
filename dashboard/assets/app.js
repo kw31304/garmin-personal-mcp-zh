@@ -35,7 +35,7 @@
       title: "健康趨勢",
       subtitle: "掌握睡眠品質、恢復壓力指標、EPOC 負荷與身體組成",
       rootId: "page-health",
-      scripts: ["assets/js/core.js", "assets/js/charts.js", "assets/js/sync.js", "assets/js/page-health.js"],
+      scripts: ["assets/js/core.js", "assets/js/charts.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/page-health.js"],
     },
     sync: {
       href: "sync.html",
@@ -162,7 +162,7 @@
       try { GS.cleanupActivePage(); } catch (_) {}
       GS.cleanupActivePage = null;
     }
-    document.querySelectorAll?.("body > #starred-mgr-panel").forEach(n => n.remove?.());
+    document.querySelectorAll?.("body > #starred-mgr-panel, body > #subtab-swipe-badge").forEach(n => n.remove?.());
 
     const subDock = document.getElementById("bottom-subtabs");
     if (subDock) subDock.innerHTML = "";
