@@ -1,0 +1,174 @@
+/* ---------------- 星號路段精簡總覽清單與雙向滑動詳情彈窗 ---------------- */
+.starred-kpis-strip {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px; padding: 2px 2px 10px; border-bottom: 1px solid var(--border);
+}
+.starred-kpi-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.starred-kpi-lbl { font-size: 0.72rem; font-weight: 600; color: var(--muted); }
+.starred-kpi-val {
+  font-size: 1.02rem; font-weight: 800; letter-spacing: -0.02em; color: var(--text-strong);
+  font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.seg-list-toolbar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; padding: 0 2px;
+}
+.seg-list-count { font-size: 0.78rem; font-weight: 600; color: var(--muted); }
+.seg-list-sortpills { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.seg-list-sortpill { height: 26px; padding: 0 10px; border-radius: 999px; font-size: 0.74rem; }
+.seg-list-sortpill.active,
+.seg-list-sortpill.active:hover:not(:disabled),
+.seg-modal-dialog .btn.active,
+.seg-modal-dialog .btn.active:hover:not(:disabled) {
+  background: var(--seg-active-bg);
+  color: var(--seg-active-text);
+  border-color: var(--seg-active-bg);
+}
+
+.seg-overview-list { display: flex; flex-direction: column; }
+.seg-list-row {
+  display: flex; align-items: center; gap: 10px; padding: 11px 6px;
+  border-bottom: 1px solid var(--border); border-radius: 10px;
+  cursor: pointer; transition: background-color 0.14s ease;
+}
+.seg-list-row:last-child { border-bottom: 0; }
+.seg-list-row:hover { background: rgba(128, 128, 128, 0.07); }
+.seg-list-row.is-active { background: rgba(252, 82, 0, 0.07); }
+.seg-list-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
+.seg-list-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.seg-list-name {
+  font-size: 0.94rem; font-weight: 700; color: var(--text-strong);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.seg-pin-mark { color: #f59e0b; margin-right: 4px; }
+.seg-hidden-tag {
+  margin-left: 6px; font-size: 0.68rem; font-weight: 600; padding: 1px 6px;
+  border-radius: 999px; background: var(--card-inner); color: var(--muted);
+}
+.seg-list-badges { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; }
+.seg-cat-tag, .seg-pr-pill {
+  font-size: 0.71rem; font-weight: 700; padding: 2px 7px; border-radius: 999px;
+  font-variant-numeric: tabular-nums;
+}
+.seg-cat-tag { background: var(--card-inner); border: 1px solid var(--border); color: var(--text); }
+.seg-pr-pill { background: rgba(252, 82, 0, 0.12); color: var(--orange); }
+.seg-att-cnt {
+  font-size: 0.76rem; font-weight: 700; color: var(--text);
+  font-variant-numeric: tabular-nums; min-width: 34px; text-align: right;
+}
+.seg-list-meta {
+  font-size: 0.76rem; color: var(--muted); font-variant-numeric: tabular-nums;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.seg-row-ext {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 26px; height: 26px; border-radius: 999px; color: var(--muted); flex-shrink: 0;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+.seg-row-ext:hover { background: var(--card-inner); color: var(--orange); }
+
+/* 詳情彈窗版面 */
+.seg-modal-dialog { width: min(760px, 100%); }
+.seg-modal-toprow { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.seg-modal-top-actions { display: inline-flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.seg-modal-title-row {
+  display: flex; align-items: baseline; justify-content: space-between;
+  gap: 10px; margin-top: 8px;
+}
+.seg-modal-title-row .cal-modal-title { margin: 0; }
+.seg-modal-subnote {
+  display: flex; align-items: center; flex-wrap: wrap;
+  gap: 8px; margin-top: 4px; font-size: 0.74rem; color: var(--muted);
+}
+.seg-note-pill { padding: 1px 8px; border-radius: 999px; background: var(--card-inner); color: var(--text); }
+.seg-modal-stepper { display: inline-flex; align-items: center; gap: 6px; }
+.seg-step-btn {
+  min-width: 30px; height: 28px; padding: 0 9px;
+  justify-content: center; font-size: 1rem; line-height: 1;
+}
+.seg-step-btn:disabled { opacity: 0.35; pointer-events: none; }
+.seg-modal-counter {
+  font-size: 0.76rem; font-weight: 700; color: var(--muted);
+  font-variant-numeric: tabular-nums; min-width: 44px; text-align: center;
+}
+
+.seg-map-wrap { margin: 0 0 12px; }
+.seg-map-wrap .seg-map-tools { margin-bottom: 6px; }
+.seg-modal-dialog .seg-map-box { height: 215px; }
+.seg-map-wrap .seg-elev-wrap { margin-top: 8px; }
+
+.seg-modal-kpis {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px; margin-bottom: 12px;
+}
+.seg-modal-kpis .cal-modal-stat small {
+  display: block; margin-top: 2px; font-size: 0.69rem; font-weight: 500; color: var(--muted);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+
+.seg-modal-chart-wrap { margin: 4px 0 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+.seg-modal-chart-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; margin-bottom: 6px;
+}
+.seg-modal-chart-box { min-height: 190px; }
+
+.seg-att-wrap { padding-top: 12px; border-top: 1px solid var(--border); }
+.seg-att-header {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+}
+.seg-att-title { font-size: 0.84rem; font-weight: 800; color: var(--text-strong); }
+.seg-att-sortbar { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.seg-sort-btn { height: 25px; padding: 0 9px; border-radius: 999px; font-size: 0.72rem; }
+.seg-sort-btn.active,
+.seg-sort-btn.active:hover:not(:disabled) {
+  background: var(--seg-active-bg);
+  color: var(--seg-active-text);
+  border-color: var(--seg-active-bg);
+}
+.seg-att-list { display: flex; flex-direction: column; }
+.seg-att-row {
+  padding: 9px 2px; border-bottom: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 4px;
+}
+.seg-att-row:last-child { border-bottom: 0; }
+.seg-att-top {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; min-width: 0;
+}
+.seg-att-left { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1 1 auto; }
+.seg-att-date-btn {
+  appearance: none; border: 0; background: transparent; padding: 0;
+  font-size: 0.82rem; font-weight: 700; color: var(--orange);
+  border-bottom: 1px dashed rgba(252, 82, 0, 0.45);
+  cursor: pointer; flex-shrink: 0; font-variant-numeric: tabular-nums;
+}
+.seg-att-actname {
+  font-size: 0.80rem; color: var(--muted);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.seg-att-right { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.seg-att-dur { font-size: 0.90rem; font-weight: 800; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.seg-att-sub {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums;
+}
+.seg-att-metrics { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seg-att-links { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.seg-att-link {
+  display: inline-flex; align-items: center; gap: 3px; padding: 2px 8px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--card-inner);
+  color: var(--text); font-size: 0.70rem; font-weight: 600; text-decoration: none;
+}
+.seg-att-link:hover { border-color: var(--orange); color: var(--orange); }
+.seg-att-more-wrap { display: flex; justify-content: center; padding-top: 10px; }
+
+@media (max-width: 640px) {
+  .starred-kpis-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; }
+  .seg-list-row { padding: 10px 2px; gap: 8px; }
+  .seg-row-ext { display: none; }
+  .seg-modal-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .seg-modal-dialog .seg-map-box { height: 195px; }
+}

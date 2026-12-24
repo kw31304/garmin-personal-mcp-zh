@@ -30,9 +30,12 @@
     let mgrStatusText = "";
     let resetAllConfirm = false;
 
+    const resolveQuickBox = () => (typeof ctx.getQuickEditBox === "function" ? ctx.getQuickEditBox() : quickEditBox);
+
     const setMgrStatus = msg => {
       mgrStatusText = msg;
       el.querySelectorAll(".starred-sync-status").forEach(st => { st.textContent = msg; });
+      resolveQuickBox()?.querySelectorAll(".starred-sync-status").forEach(st => { st.textContent = msg; });
       mgrPanel?.querySelectorAll(".starred-sync-status").forEach(st => { st.textContent = msg; });
     };
 
@@ -119,10 +122,11 @@
     };
 
     const renderQuickEditPanel = ({ allSegs, visibleSegs }) => {
-      if (!quickEditBox) return;
-      quickEditBox.style.display = quickEditOpen ? "block" : "none";
+      const box = resolveQuickBox();
+      if (!box) return;
+      box.style.display = quickEditOpen ? "block" : "none";
       if (!quickEditOpen) {
-        quickEditBox.innerHTML = "";
+        box.innerHTML = "";
         return;
       }
       const curStarredId = getCurStarredId();
@@ -130,7 +134,7 @@
       const seg = visibleSegs.find(x => x.id === curStarredId) || allSegs.find(x => x.id === curStarredId) || visibleSegs[0] || allSegs[0];
       if (!seg) return;
       const pref = curPrefs.segments[seg.id] || {};
-      quickEditBox.innerHTML = `
+      box.innerHTML = `
         <div class="quick-edit-bar" data-msid="${esc(seg.id)}">
           <div class="mgr-seg-top" style="margin-bottom:2px">
             <span class="mgr-seg-orig">快速編輯：${esc(seg.original_name)}</span>
@@ -151,12 +155,12 @@
           <input type="text" class="input-ctl mgr-note-in" data-msid="${esc(seg.id)}" value="${esc(pref.note || "")}" placeholder="訓練備註（選填，例：注意前半功率）" maxlength="160" aria-label="訓練備註" />
         </div>
       `;
-      quickEditBox.querySelector("#quick-edit-close-btn")?.addEventListener("click", () => {
+      box.querySelector("#quick-edit-close-btn")?.addEventListener("click", () => {
         quickEditOpen = false;
         renderQuickEditPanel(getSegState());
         if (onCloseQuickEdit) onCloseQuickEdit();
       });
-      bindSegPrefControls(quickEditBox, { fromQuick: true });
+      bindSegPrefControls(box, { fromQuick: true });
     };
 
     const renderManagerPanel = () => {
@@ -477,6 +481,11 @@
       },
       toggleQuickEdit: () => {
         quickEditOpen = !quickEditOpen;
+        renderQuickEditPanel(getSegState());
+        return quickEditOpen;
+      },
+      setQuickEditOpen: nextOpen => {
+        quickEditOpen = Boolean(nextOpen);
         renderQuickEditPanel(getSegState());
         return quickEditOpen;
       },

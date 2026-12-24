@@ -378,24 +378,10 @@
 
       <div id="sub-sp-starred" class="subpanel">
         ${rawStarredSegs.length ? `
-          <div class="grid-3" id="starred-kpis"></div>
+          <div class="starred-kpis-strip" id="starred-kpis"></div>
           <div class="grp-pills-bar" id="starred-group-pills"></div>
-
-          <div class="card" style="margin-top:14px">
-            <div class="ctl-row" style="margin-top:0;margin-bottom:14px;justify-content:space-between">
-              <select class="input-ctl" id="starred-select" style="flex:1;min-width:200px"></select>
-              <div class="seg-metric-tabs" id="starred-metric-tabs">
-                <button type="button" class="btn btn-sm seg-metric-btn" data-metric="vam">VAM (m/h)</button>
-                <button type="button" class="btn btn-sm seg-metric-btn" data-metric="speed">均速 (km/h)</button>
-                <button type="button" class="btn btn-sm seg-metric-btn" data-metric="min">耗時 (分)</button>
-              </div>
-            </div>
-            <div id="starred-quick-edit" style="display:none"></div>
-            <div id="starred-detail-box"></div>
-          </div>
-
-          <div class="section-title">全部星號路段總覽<span class="section-sub">桌面點擊列查看上方趨勢；手機點擊卡片展開細項</span></div>
-          <div class="card" id="starred-overview"></div>
+          <div class="seg-list-toolbar" id="starred-list-toolbar"></div>
+          <div class="seg-overview-shell" id="starred-overview"></div>
           <div id="starred-mgr-panel" class="mgr-modal-backdrop" style="display:none" role="dialog" aria-modal="true" aria-label="星號路段管理系統"></div>
         ` : `<div class="card empty-note">尚未同步 Strava 星號路段資料；請在「資料完整度」分頁點擊「同步」抓取 /segments/starred。</div>`}
       </div>

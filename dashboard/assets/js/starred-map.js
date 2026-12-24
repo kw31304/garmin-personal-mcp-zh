@@ -1,7 +1,7 @@
 /* 星號路段互動式地圖掛載引擎（Google Maps、Leaflet 與 SVG 備援） */
 (() => {
   const GS = (window.GS = window.GS || {});
-  const { DATA, ssGet, ssSet, esc, ico, getTheme } = GS.core;
+  const { DATA, esc, ico, getTheme } = GS.core;
   const {
     decodePolyline, renderRouteFallbackSvg, bindFallbackSvgHover,
     ensureGoogleMaps, ensureLeaflet, getStreetTileConfig, isGoogleMapsFailed, makeGoogleDotMarkerEl,
@@ -23,17 +23,12 @@
       : (streamPts.length >= 2 ? streamPts : (startLl && endLl ? [startLl, endLl] : []));
     const hasMapPts = mapPts.length >= 2;
     const gmapsUrl = startLl ? `https://www.google.com/maps?q=${startLl[0]},${startLl[1]}` : "";
-    const mapOpenAttr = ssGet("gs_seg_map_open") === "0" ? "" : " open";
     const googleKey = String(DATA.google_maps_api_key || "").trim();
     const useGoogle = Boolean(googleKey) && !isGoogleMapsFailed();
     const svgFallback = hasMapPts ? renderRouteFallbackSvg(mapPts, startLl, endLl) : { html: "", toPx: null };
 
     const mapSectionHtml = hasMapPts ? `
-      <details class="seg-map-details" id="seg-map-details"${mapOpenAttr}>
-        <summary class="seg-map-summary">
-          <span>路線地圖與軌跡</span>
-          <span style="font-size:0.74rem;font-weight:500">點擊展開／收合 ▾</span>
-        </summary>
+      <div class="seg-map-wrap" id="seg-map-wrap">
         <div class="seg-map-tools">
           <div class="seg-map-layers">
             <span class="badge" id="seg-map-provider-lbl" style="color:var(--muted)">${useGoogle ? "Google 街道地圖" : "街道地圖"}</span>
@@ -51,7 +46,7 @@
           </div>
         </div>
         <div class="seg-elev-wrap" id="seg-elev-wrap">${renderElevProfileHtml(epPts)}</div>
-      </details>` : "";
+      </div>` : "";
 
     return { hasMapPts, mapSectionHtml, mapPts, startLl, endLl, epPts, svgFallback, googleKey, useGoogle };
   }
@@ -59,16 +54,7 @@
   function mountSegmentMap(detailBox, ctx, isStillActive) {
     if (!ctx || !ctx.hasMapPts || !detailBox) return null;
     const { mapPts, startLl, endLl, epPts, svgFallback, googleKey, useGoogle } = ctx;
-    const mapDet = detailBox.querySelector("#seg-map-details");
     const canvasEl = detailBox.querySelector("#seg-leaflet-map");
-    const detailGrid = detailBox.querySelector(".seg-detail-grid");
-
-    const syncMapGridState = () => {
-      if (detailGrid && mapDet) {
-        detailGrid.classList.toggle("no-map", !mapDet.open);
-      }
-    };
-    syncMapGridState();
 
     let activeMap = null;
     let mapHoverCtrl = {
@@ -101,17 +87,12 @@
       const resetBtn = detailBox.querySelector("#seg-map-reset-btn");
       resetBtn?.addEventListener("click", fitRoute);
       const onSubtabChange = e => { if (e && e.detail && e.detail.subtab === "sp-starred") setTimeout(fitRoute, 45); };
-      const onToggle = () => {
-        ssSet("gs_seg_map_open", mapDet.open ? "1" : "0");
-        syncMapGridState();
-        if (mapDet.open) setTimeout(fitRoute, 45);
-      };
+      const fitTimer = setTimeout(fitRoute, 90);
       window.addEventListener?.("gs:subtabchange", onSubtabChange);
-      mapDet?.addEventListener("toggle", onToggle);
       cleanups.push(() => {
+        clearTimeout(fitTimer);
         resetBtn?.removeEventListener("click", fitRoute);
         window.removeEventListener?.("gs:subtabchange", onSubtabChange);
-        mapDet?.removeEventListener("toggle", onToggle);
       });
     };
 
@@ -282,12 +263,6 @@
       });
     } else {
       mountLeafletFallback();
-      const onToggle = () => {
-        ssSet("gs_seg_map_open", mapDet.open ? "1" : "0");
-        syncMapGridState();
-      };
-      mapDet?.addEventListener("toggle", onToggle);
-      cleanups.push(() => mapDet?.removeEventListener("toggle", onToggle));
     }
 
     return () => {
