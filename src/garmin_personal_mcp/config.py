@@ -1,4 +1,4 @@
-"""Configuration, environment loading, and shared formatting utilities."""
+"""環境變數載入、資料目錄設定、JSON 讀寫與共用格式化工具。"""
 from __future__ import annotations
 
 import json

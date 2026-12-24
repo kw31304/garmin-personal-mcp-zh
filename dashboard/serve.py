@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Local HTTP server for the Garmin + Strava dashboard with live completeness & backfill APIs."""
+"""Garmin + Strava 本機互動 HTTP 伺服器（提供即時完整度稽核、智慧補檔與偏好設定 API）。"""
 from __future__ import annotations
 
 import argparse

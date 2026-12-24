@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Garmin (Health) + Strava (Workouts) unified MCP server (stdio, JSON-RPC 2.0)."""
+"""Garmin（健康指標）＋ Strava（運動紀錄）整合 MCP 伺服器（stdio／JSON-RPC 2.0）。"""
 from __future__ import annotations
 
 import json

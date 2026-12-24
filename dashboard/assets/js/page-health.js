@@ -1,4 +1,4 @@
-/* Page 3: Health Trends (Sleep, Recovery & Stress, Body Composition) */
+/* 分頁 3：健康趨勢（睡眠分析、EPOC／恢復壓力與身體組成） */
 (() => {
   const GS = (window.GS = window.GS || {});
   const {

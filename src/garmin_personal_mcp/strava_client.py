@@ -1,4 +1,4 @@
-"""Strava API v3 client with OAuth auto-refresh, rate-limit protection, and local caching."""
+"""Strava API v3 用戶端（支援 OAuth 自動續約、API 限流保護與本機明細快取）。"""
 from __future__ import annotations
 
 import os

@@ -1,4 +1,4 @@
-/* Starred Segment Preferences Model & Persistence */
+/* 星號路段自訂群組、別名與目標時間資料模型及本機持久化 */
 (() => {
   const GS = (window.GS = window.GS || {});
   const { DATA } = GS.core;

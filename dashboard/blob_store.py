@@ -1,4 +1,4 @@
-"""Private Vercel Blob persistence layer for serverless dashboard state."""
+"""Vercel Serverless 無伺服器環境專用 Private Blob 壓縮狀態持久層。"""
 from __future__ import annotations
 
 import gzip

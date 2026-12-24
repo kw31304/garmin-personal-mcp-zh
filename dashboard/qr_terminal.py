@@ -1,4 +1,4 @@
-"""Minimal, zero-dependency ISO/IEC 18004 QR Code (Byte mode, EC Level L, V1-V5) terminal renderer."""
+"""零外部相依純 Python ISO/IEC 18004 QR Code（Byte 模式、容錯 L、V1-V5）終端機繪製器。"""
 from __future__ import annotations
 
 _EXP = [0] * 512

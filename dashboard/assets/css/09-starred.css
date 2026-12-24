@@ -1,0 +1,273 @@
+/* ---------------- Strava 星號路段管理系統與地圖工作區 ---------------- */
+.grp-pills-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 14px;
+}
+.grp-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 13px;
+  min-height: 32px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--pill-surface);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.grp-pill:hover { color: var(--text-strong); background: var(--pill-surface-hover); }
+.grp-pill.active {
+  background: var(--ink-solid);
+  border-color: var(--ink-solid);
+  color: var(--ink-solid-text);
+}
+.grp-pill.active img.ico { filter: brightness(0) invert(1); }
+[data-theme="dark"] .grp-pill.active img.ico { filter: none; }
+.grp-pill-icon { padding: 5px 11px; justify-content: center; }
+.grp-pill-icon .ico { width: 14px; height: 14px; vertical-align: 0; }
+.grp-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex-shrink: 0; }
+
+.mgr-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--modal-backdrop);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.mgr-modal-dialog {
+  width: min(860px, 100%);
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--modal-bg);
+  backdrop-filter: blur(36px) saturate(150%);
+  -webkit-backdrop-filter: blur(36px) saturate(150%);
+  border: 1px solid var(--stage-border);
+  border-radius: 26px;
+  box-shadow: 0 28px 72px rgba(0, 0, 0, 0.36);
+  overflow: hidden;
+}
+.mgr-modal-head {
+  flex-shrink: 0;
+  padding: 16px 20px 12px;
+  border-bottom: 1px solid var(--border);
+}
+.mgr-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.mgr-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.mgr-tab-btn {
+  appearance: none;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--pill-surface);
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.80rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.mgr-tab-btn:hover { color: var(--text-strong); }
+.mgr-tab-btn.active {
+  background: var(--ink-solid);
+  border-color: var(--ink-solid);
+  color: var(--ink-solid-text);
+}
+.mgr-sticky-bar {
+  flex-shrink: 0;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--card-2);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.mgr-modal-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 14px 20px calc(18px + env(safe-area-inset-bottom, 0px));
+}
+.mgr-section-title { font-size: 0.82rem; font-weight: 700; color: var(--muted); margin: 0 0 8px; }
+.mgr-group-list { display: flex; flex-direction: column; gap: 8px; }
+.mgr-group-item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  background: var(--card-inner);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+}
+.mgr-color-dots { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.mgr-color-btn {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid transparent;
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+.mgr-color-btn.active { border-color: var(--text-strong); transform: scale(1.15); }
+.mgr-seg-list { display: flex; flex-direction: column; gap: 8px; }
+.mgr-seg-item {
+  padding: 10px 12px;
+  background: var(--card-inner);
+  border: 1px solid var(--card-border);
+  border-radius: 14px;
+}
+.mgr-seg-item.is-hidden { opacity: 0.6; }
+.mgr-seg-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 7px; }
+.mgr-seg-orig { font-size: 0.84rem; font-weight: 700; color: var(--text-strong); word-break: break-word; }
+.mgr-seg-meta { font-size: 0.74rem; color: var(--muted); }
+.mgr-seg-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) auto minmax(0, 1fr) auto;
+  gap: 6px;
+  align-items: center;
+}
+.mgr-seg-grid .input-ctl,
+.mgr-seg-extra .input-ctl,
+.quick-edit-bar .input-ctl { width: 100%; min-width: 0; min-height: 32px; padding: 4px 10px; font-size: 0.80rem; }
+.mgr-seg-extra {
+  display: grid;
+  grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.6fr);
+  gap: 6px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
+}
+.quick-edit-bar {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 16px;
+  background: var(--card-inner);
+  border: 1px solid rgba(234, 88, 12, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pin-star { color: var(--amber); font-weight: 700; margin-right: 3px; }
+
+/* ---------------- Starred Segment Route Map & Elevation ---------------- */
+.seg-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 16px;
+  align-items: start;
+}
+.seg-detail-grid.no-map { grid-template-columns: 1fr; }
+.seg-map-details {
+  border: 1px solid var(--card-border);
+  border-radius: 18px;
+  background: var(--card-inner);
+  padding: 10px 12px;
+}
+.seg-map-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  cursor: pointer;
+  list-style: none;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.seg-map-summary::-webkit-details-marker { display: none; }
+.seg-map-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 10px 0;
+}
+.seg-map-layers { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.seg-map-box {
+  position: relative;
+  isolation: isolate;
+  z-index: 1;
+  width: 100%;
+  height: 260px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: var(--card-2);
+}
+.seg-map-canvas { width: 100%; height: 100%; }
+.seg-map-legend {
+  position: absolute;
+  left: 8px;
+  bottom: 8px;
+  z-index: 2;
+  pointer-events: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.70rem;
+  font-weight: 600;
+  color: #ffffff;
+  background: rgba(24, 24, 27, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+.seg-map-dot-start { width: 8px; height: 8px; border-radius: 50%; background: #10b981; display: inline-block; border: 1.5px solid #fff; }
+.seg-map-dot-end { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; display: inline-block; border: 1.5px solid #fff; }
+
+.seg-elev-wrap { margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--border); }
+.seg-elev-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.seg-elev-legend { display: inline-flex; align-items: center; gap: 8px; font-size: 0.70rem; font-weight: 500; flex-wrap: wrap; }
+.seg-elev-dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 3px; }
+
+[data-theme="dark"] .seg-map-box .leaflet-control-zoom a {
+  background: rgba(24, 22, 20, 0.88);
+  color: var(--text);
+  border-color: var(--border);
+}
+[data-theme="dark"] .seg-map-box .leaflet-control-attribution {
+  background: rgba(24, 22, 20, 0.72);
+  color: var(--muted);
+}
+[data-theme="dark"] .seg-map-box .leaflet-control-attribution a { color: var(--muted); }
+
+/* ---------------- Details / Summary polish ---------------- */
+details summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+details summary::-webkit-details-marker { display: none; }

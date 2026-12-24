@@ -1,4 +1,4 @@
-/* Sync status controller, auto-backfill polling & Page 4 (Data Completeness) */
+/* 同步狀態控制器、自動補檔背景輪詢與分頁 4（資料完整度頁） */
 (() => {
   const GS = (window.GS = window.GS || {});
   const { DATA, esc, ico, actLink, fitLink, getDocScrollY, setDocScrollY, renderMeta } = GS.core;

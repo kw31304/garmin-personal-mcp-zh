@@ -1,4 +1,4 @@
-"""Unit tests for Garmin (health) + Strava (workouts) MCP server."""
+"""Garmin（健康）＋ Strava（運動）MCP 伺服器與儀錶板模組單元測試套件。"""
 from __future__ import annotations
 
 import os

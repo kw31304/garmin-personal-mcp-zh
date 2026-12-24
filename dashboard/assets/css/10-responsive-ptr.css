@@ -1,0 +1,151 @@
+/* ---------------- 窄螢幕響應式斷點與 PWA 下拉重新整理 ---------------- */
+@media (max-width: 1080px) {
+  .side-rail { display: none; }
+  .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 820px) {
+  .wrap { padding: 14px 14px calc(98px + env(safe-area-inset-bottom, 0px)); }
+  .glass-stage { padding: 20px 18px 22px; border-radius: 24px; }
+  .header-status { display: none; }
+  .grid-3, .grid-2, .grid-2-asym, .seg-detail-grid { grid-template-columns: 1fr; }
+  .seg-map-box { height: 220px; }
+  .mgr-seg-grid { grid-template-columns: 1fr auto; }
+  .mgr-seg-grid .mgr-grp-sel { grid-column: 1 / 2; }
+  .mgr-seg-extra { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 640px) {
+  .mgr-modal-backdrop { align-items: flex-end; padding: 0; }
+  .mgr-modal-dialog {
+    width: 100%;
+    max-height: 92dvh;
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+  }
+  .mgr-modal-head { padding: 12px 14px 10px; }
+  .mgr-sticky-bar { padding: 8px 14px; }
+  .mgr-modal-body { padding: 10px 14px calc(18px + env(safe-area-inset-bottom, 0px)); }
+
+  .wrap { padding: 10px 10px calc(92px + env(safe-area-inset-bottom, 0px)); }
+  .header { top: 8px; margin-bottom: 12px; }
+  .header-inner { padding: 6px 8px; }
+  .brand h1 { font-size: 0.90rem; }
+  .brand-avatar { width: 32px; height: 32px; }
+  .glass-stage { padding: 16px 14px 18px; border-radius: 22px; }
+  body[data-page="calendar"] .glass-stage,
+  body[data-page="sport"] .glass-stage,
+  body[data-page="health"] .glass-stage { padding: 0; border-radius: 0; }
+  body[data-page="calendar"] .header,
+  body[data-page="sport"] .header,
+  body[data-page="health"] .header { margin-bottom: 8px; }
+  body[data-page="sport"] .page-head,
+  body[data-page="health"] .page-head { top: 58px; margin-bottom: 12px; }
+  body[data-page="calendar"] .cal-toolbar { margin-bottom: 8px; }
+  body[data-page="calendar"] .cal-dow { padding: 0 0 4px; font-size: 0.70rem; }
+  body[data-page="calendar"] .cal-bottom-scroll { margin-top: 8px; padding-top: 10px; }
+  .page-head { margin-bottom: 16px; gap: 10px; }
+  .page-title { font-size: 1.45rem; }
+  .page-subtitle { font-size: 0.80rem; }
+  .subtabs { width: 100%; }
+  .subtab-btn { padding: 6px 12px; font-size: 0.76rem; min-height: 32px; }
+  .subtab-btn.subtab-icon { flex: 1 1 0; width: auto; min-width: 42px; height: 34px; padding: 0; }
+
+  .grid-4, .grid-kpi { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  .card { padding: 14px; border-radius: 18px; }
+  .desktop-table { display: none; }
+  .mobile-list { display: block; }
+  .nav-pill { padding: 0 12px; font-size: 0.76rem; height: 32px; }
+  .nav-sync-btn { min-width: 72px; }
+  .icon-btn { width: 32px; height: 32px; }
+
+  .bottom-nav { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); left: 10px; right: 10px; }
+  .bottom-nav-inner {
+    width: 100%;
+    max-width: 440px;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 5px;
+    gap: 4px;
+  }
+  .bottom-nav-item {
+    flex-direction: column;
+    gap: 3px;
+    height: 46px;
+    padding: 4px 4px;
+    font-size: 0.68rem;
+  }
+  .bottom-nav-item img.ico { width: 16px; height: 16px; }
+
+  .cal-grid { gap: 5px; }
+  .cal-cell,
+  body[data-page="calendar"] .cal-cell { min-height: 46px; padding: 4px 5px; border-radius: 11px; }
+  .cal-w-pill, .cal-h-row { display: none; }
+  .cal-dots { display: flex; }
+  .cal-modal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .health-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-height: 540px) {
+  body[data-page="calendar"] .app-shell,
+  body[data-page="calendar"] .wrap,
+  body[data-page="calendar"] .glass-stage,
+  body[data-page="calendar"] #page-calendar,
+  body[data-page="calendar"] .cal-ios-shell {
+    height: auto;
+    overflow: visible;
+  }
+  body[data-page="calendar"] .cal-bottom-scroll {
+    overflow: visible;
+  }
+}
+
+
+/* ---------------- Pull to Refresh (iOS PWA Friendly) ---------------- */
+.ptr-pill {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: 50%;
+  transform: translate(-50%, -72px) scale(0.92);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 95;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--dock-bg);
+  border: 1px solid var(--dock-border);
+  box-shadow: var(--dock-shadow);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  color: var(--dock-text);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  transition: opacity 0.2s ease, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+}
+.ptr-pill.dragging {
+  transition: background-color 0.2s ease;
+}
+.ptr-pill.visible {
+  opacity: 1;
+}
+.ptr-pill.ready {
+  background: rgba(234, 88, 12, 0.88);
+  border-color: rgba(255, 255, 255, 0.55);
+  color: #ffffff;
+}
+.ptr-pill img.ico {
+  width: 15px;
+  height: 15px;
+  filter: brightness(0) invert(1);
+  transition: transform 0.12s linear;
+}
+.ptr-pill.loading img.ico {
+  animation: ptr-spin 0.85s linear infinite;
+}
+@keyframes ptr-spin {
+  to { transform: rotate(360deg); }
+}

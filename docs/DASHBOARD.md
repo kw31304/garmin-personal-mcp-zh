@@ -80,26 +80,46 @@ dashboard/
 ├── health.html           # 健康趨勢（含 3 個第二層子分頁）
 ├── sync.html             # 資料完整度與同步頁面
 ├── assets/
-│   ├── styles.css        # 共用 RWD 樣式與淺／深色玻璃磨砂 CSS 變數
-│   ├── app.js            # 共用入口啟動腳本、無刷新軟切換路由與 PWA 下拉重整
+│   ├── styles.css        # 由 assets/css/*.css 自動合併產出的樣式束（請勿直接手動編輯）
+│   ├── app.js            # 共用入口啟動腳本、PAGE_CONFIG 模組路由與 PWA 下拉重整
+│   ├── css/              # 依層級拆分的 CSS 模組（單檔上限 400 行，依檔名排序合併）
+│   │   ├── 00-tokens.css       # 主題色彩變數、玻璃擬態與字體設定
+│   │   ├── 01-base-nav.css     # 基礎排版、頂部膠囊導航與側邊導覽列
+│   │   ├── 02-subtabs-dock.css # 吸頂子分頁按鈕、手機底部 Dock 與工具按鈕
+│   │   ├── 03-cards.css        # Bento Grid 版面與 KPI 指標卡片樣式
+│   │   ├── 04-calendar.css     # 訓練日曆頁置頂結構、月曆切換與清單列
+│   │   ├── 05-cal-modal.css    # 日曆活動／健康詳情滑動彈窗樣式
+│   │   ├── 06-cal-grid.css     # 月曆網格日期格、活動徽章與雙色霓虹選取框
+│   │   ├── 07-charts.css       # SVG 圖表容器、工具提示與圖例樣式
+│   │   ├── 08-tables-controls.css # 表格排序表頭、年份與圖表控制膠囊
+│   │   ├── 09-starred.css      # 星號路段工作區、地圖卡片、坡面圖與管理彈窗
+│   │   └── 10-responsive-ptr.css # 窄螢幕 RWD 響應式調整與 PWA 下拉重整
 │   ├── js/               # 依職責拆分的離線相容前端模組（window.GS）
-│   │   ├── core.js       # 共用工具、格式化、主題切換、吸頂子分頁／滑動切換與捲動記憶
-│   │   ├── charts.js     # SVG 柱狀圖、平滑面積折線圖、互動甜甜圈圖與多圖表同步游標
-│   │   ├── swipe.js      # 共用水平滑動手勢與換頁過場動畫
-│   │   ├── sync.js       # 本機互動伺服器偵測、輪詢與資料完整度頁
-│   │   ├── page-calendar.js # 訓練日曆頁（置頂固定日曆、鄉鎮／器材清單與滑動詳情彈窗）
-│   │   ├── page-sport.js    # 運動統計頁（里程碑、趨勢、歷史清單與最佳）
-│   │   ├── page-health.js   # 健康趨勢頁（睡眠、EPOC／恢復、身體組成）
-│   │   ├── starred-prefs.js # 星號路段群組／別名／目標時間資料模型
-│   │   ├── starred-map.js   # Google Maps（AdvancedMarkerElement）／Leaflet／SVG 與坡面連動
-│   │   ├── starred-modal.js # 星號路段快速編輯列與管理系統彈窗
-│   │   └── starred-ui.js    # 星號路段工作區（KPI、篩選、明細排序與總覽）
+│   │   ├── core.js           # 共用工具、格式化、主題切換、吸頂子分頁／滑動切換與捲動記憶
+│   │   ├── charts.js         # SVG 柱狀圖、平滑面積折線圖、互動甜甜圈圖與多圖表同步游標
+│   │   ├── swipe.js          # 共用水平滑動手勢與換頁過場動畫
+│   │   ├── sync.js           # 本機互動伺服器偵測、輪詢與資料完整度頁
+│   │   ├── cal-modal.js      # 日曆活動／健康詳情雙向滑動彈窗（GS.calModal）
+│   │   ├── page-calendar.js  # 訓練日曆頁（置頂固定日曆與鄉鎮／器材清單）
+│   │   ├── page-sport.js     # 運動統計頁（里程碑、趨勢、歷史清單與最佳）
+│   │   ├── page-health.js    # 健康趨勢頁（睡眠、EPOC／恢復、身體組成）
+│   │   ├── starred-prefs.js  # 星號路段群組／別名／目標時間資料模型
+│   │   ├── starred-geo.js    # 星號路段 polyline 解碼、顏色與地理轉換（GS.starredGeo）
+│   │   ├── starred-elev.js   # 星號路段交互式高度坡面圖（GS.starredElev）
+│   │   ├── starred-map.js    # Google Maps（AdvancedMarkerElement）／Leaflet／SVG 地圖引擎
+│   │   ├── starred-modal.js  # 星號路段快速編輯列與管理系統彈窗
+│   │   ├── starred-table.js  # 星號路段歷次明細與總覽表（GS.starredTable）
+│   │   └── starred-ui.js     # 星號路段工作區（KPI、篩選、圖表與事件協調）
 │   └── data.js           # 預聚合個人數據（已列於 .gitignore）
 ├── icons/                # 專屬 SVG 圖示與 favicon.svg
+├── agg_garmin.py         # Garmin 每日健康／睡眠／EPOC 與日曆快取資料聚合
+├── agg_strava.py         # Strava 活動、鄉鎮定位、最佳紀錄與星號路段彙整
 ├── completeness.py       # Garmin / Strava 本機完整度稽核與遠端比對
 ├── auto_sync.py          # 跨 15 分鐘視窗自動排程與 smart_sync 並行引擎
 ├── blob_store.py         # Private Vercel Blob 壓縮快照／Payload 存取層
-├── generate_dashboard.py # 多頁 HTML 與 data.js 產生器（含 generate_dashboard_bundle）
+├── cloud_auth.py         # Vercel 雲端 JWT Session 與環境密碼認證工具
+├── cloud_sync.py         # Vercel Cloud API 路由註冊與 OAuth／排程同步處理
+├── generate_dashboard.py # 多頁 HTML、CSS 合併與 data.js 產生器（含 PAGE_SCRIPTS 與 generate_dashboard_bundle）
 ├── manifest.webmanifest  # iPhone / PWA 加入主畫面清單
 ├── qr_terminal.py        # 零依賴純 Python 終端機 QR Code 產生器
 ├── starred_prefs.py      # 星號路段管理系統設定（別名／群組／目標）持久化
@@ -118,3 +138,33 @@ python dashboard/serve.py --lan --auto-sync
 ```
 
 Windows 環境可直接雙擊 `dashboard/啟動儀錶板.bat`，腳本會自動偵測已安裝相依套件的 Python 環境並以 `--lan --auto-sync` 模式啟動，於終端機印出區網網址與可直接掃描的 QR Code。
+
+---
+
+## 程式編寫與模組化規則（AI 開發規範）
+
+為避免單一檔案無限膨脹並維持離線可用性，凡修改或擴充 `dashboard/` 內的程式碼，必須嚴格遵守以下規範：
+
+### 1. 單檔行數紅線（File Size Budget）
+- **JavaScript（`dashboard/assets/js/*.js`）**：單檔 **軟上限 350 行**、**硬上限 500 行**。
+  - 若新增功能將導致檔案超過 500 行，**禁止直接疊加**，必須先拆分出獨立子模組再實作。
+- **CSS（`dashboard/assets/css/*.css` 與產出檔 `styles.css`）**：
+  - 所有 CSS 原始碼模組置於 `dashboard/assets/css/`（單檔上限 **400 行**）。
+  - `dashboard/assets/styles.css` 為 `generate_dashboard.py`（`_build_styles_css()`）依檔名排序自動合併產出的束檔（Bundle）；修改樣式一律編輯 `assets/css/*.css` 後重新生成，**禁止直接手改 `styles.css`**。
+- **Python（`dashboard/*.py`、`app.py`、`src/garmin_personal_mcp/*.py`）**：單檔上限 **500 行**；資料聚合、API 路由、認證機制、排程引擎與持久化邏輯須維持各自獨立模組。
+
+### 2. 動工前強制檢查（Refactor-First）
+- 修改任何檔案前，先檢查該檔案目前行數與職責範圍。
+- 若任務涉及跨分頁功能或超過單檔行數上限，**必須先提出拆分方案（新檔名、職責、與 `window.GS` 的介面）並待確認後再改碼**，不可直接往既有檔案尾端塞入程式碼。
+
+### 3. 架構與離線相容原則
+- **零依賴與 `file://` 相容**：前端 JS 維持掛載於 `window.GS` 命名空間，不引入需編譯工具（Webpack/Vite）或會破壞 `file://` 直接開啟的原生 ES Module `import/export`。
+- **職責分離**：
+  - 共用工具與主題切換放 `core.js`、純圖表繪製放 `charts.js`、手勢互動放 `swipe.js`。
+  - 各分頁渲染邏輯嚴格留在對應 `page-*.js`；星號路段相關功能維持 `starred-*.js` 分層，不混寫回 `page-sport.js`。
+  - 若新增 JS 模組，必須同步更新 `dashboard/generate_dashboard.py` 的 `PAGE_SCRIPTS` 與 `dashboard/assets/app.js` 的 `PAGE_CONFIG`（並注意載入順序），確保靜態開啟與軟切換載入一致。
+- **資料真實性**：嚴格維持「資料先聚合、只用真實數據、不補假數字」原則，缺漏欄位統一以「尚無資料」或「—」呈現。
+
+### 4. 樣式與主題規範
+- 所有顏色、陰影與毛玻璃透明度**禁止寫死色碼**，一律使用 `:root` 與 `[data-theme="dark"]` 定義的 CSS 變數，確保淺／深色主題同步生效。
+- 優先撰寫 Mobile-First RWD（支援至 `360px` 寬度且零水平捲動），避免使用會被窄螢幕擠爆的多欄固定寬度表格。

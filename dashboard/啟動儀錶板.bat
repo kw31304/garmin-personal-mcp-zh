@@ -1,4 +1,5 @@
 @echo off
+:: Garmin x Strava 本機儀錶板一鍵啟動腳本（區網連線＋自動排程同步）
 chcp 65001 >nul
 setlocal
 

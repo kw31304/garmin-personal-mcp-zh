@@ -1,4 +1,4 @@
-"""Garmin Connect Personal API client and health-data MCP tools."""
+"""Garmin Connect 個人 API 用戶端、本機快取同步與健康數據 MCP 工具集。"""
 from __future__ import annotations
 
 import os

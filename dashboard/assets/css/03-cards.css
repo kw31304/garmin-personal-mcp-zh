@@ -1,0 +1,161 @@
+/* ---------------- 區塊標題、Bento 網格排版與毛玻璃卡片 ---------------- */
+.section-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-strong);
+  margin: 22px 0 12px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.section-title:first-child { margin-top: 0; }
+.section-sub {
+  font-size: 0.78rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+
+.grid-kpi {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 14px;
+}
+.grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.grid-2-asym {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  gap: 16px;
+}
+
+.card {
+  background: var(--card);
+  backdrop-filter: blur(24px) saturate(140%);
+  -webkit-backdrop-filter: blur(24px) saturate(140%);
+  border: 1px solid var(--card-border);
+  border-radius: var(--radius);
+  padding: 20px;
+  min-width: 0;
+  box-shadow: var(--card-shadow);
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+.card-accent {
+  background: linear-gradient(135deg, rgba(13, 148, 136, 0.88) 0%, rgba(15, 118, 110, 0.80) 100%);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+  box-shadow: 0 14px 36px rgba(13, 148, 136, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.36);
+}
+.card-accent .kpi-label,
+.card-accent .kpi-foot,
+.card-accent .kpi-unit {
+  color: rgba(255, 255, 255, 0.84) !important;
+}
+.card-accent .kpi-val { color: #ffffff !important; }
+.card-accent .kpi-ico-chip {
+  background: rgba(255, 255, 255, 0.20);
+  border-color: rgba(255, 255, 255, 0.30);
+  color: #ffffff;
+}
+.card-accent .kpi-ico-chip img.ico { filter: brightness(0) invert(1); }
+.card-accent .badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.kpi-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.kpi-ico-chip {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--card-inner);
+  border: 1px solid var(--card-border);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.kpi-ico-chip img.ico { width: 14px; height: 14px; vertical-align: 0; }
+.kpi-ico-chip.tint-strava { background: rgba(234, 88, 12, 0.14); color: var(--strava); }
+.kpi-ico-chip.tint-garmin { background: rgba(2, 132, 199, 0.14); color: var(--garmin); }
+.kpi-ico-chip.tint-green { background: rgba(5, 150, 105, 0.14); color: var(--green); }
+.kpi-ico-chip.tint-indigo { background: rgba(79, 70, 229, 0.14); color: var(--indigo); }
+.kpi-ico-chip.tint-amber { background: rgba(217, 119, 6, 0.14); color: var(--amber); }
+
+.kpi-label {
+  font-size: 0.80rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.kpi-head .kpi-label { margin-bottom: 0; }
+.kpi-val {
+  font-size: clamp(1.48rem, 2.9vw, 2.02rem);
+  font-weight: 750;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+  color: var(--text-strong);
+}
+.kpi-unit {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--muted);
+  margin-left: 4px;
+}
+.kpi-foot {
+  font-size: 0.77rem;
+  color: var(--muted);
+  margin-top: 8px;
+  line-height: 1.45;
+  word-break: break-word;
+}
+
+/* Badges */
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--badge-bg);
+  color: var(--text);
+  white-space: nowrap;
+}
+.badge-strava { background: rgba(234, 88, 12, 0.14); color: #c2410c; }
+[data-theme="dark"] .badge-strava { background: rgba(251, 113, 41, 0.18); color: #fdba74; }
+.badge-garmin { background: rgba(2, 132, 199, 0.14); color: #0369a1; }
+[data-theme="dark"] .badge-garmin { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+.badge-green { background: rgba(16, 185, 129, 0.16); color: #047857; }
+[data-theme="dark"] .badge-green { background: rgba(52, 211, 153, 0.18); color: #6ee7b7; }
+.badge-amber { background: rgba(245, 158, 11, 0.16); color: #b45309; }
+[data-theme="dark"] .badge-amber { background: rgba(251, 191, 36, 0.18); color: #fcd34d; }
+.badge-rose { background: rgba(225, 29, 72, 0.14); color: #be123c; }
+[data-theme="dark"] .badge-rose { background: rgba(251, 113, 133, 0.18); color: #fda4af; }
+.badge-today { background: rgba(234, 88, 12, 0.15); color: #c2410c; }
+[data-theme="dark"] .badge-today { background: rgba(251, 113, 41, 0.22); color: #fdba74; }
+
+.empty-note { color: var(--muted); font-size: 0.88rem; padding: 14px 0; }

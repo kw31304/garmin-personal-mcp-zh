@@ -1,4 +1,4 @@
-"""Smart background auto-backfill scheduler respecting Strava & Garmin API rate limits."""
+"""智慧背景自動補檔排程引擎（遵守 Strava 15 分鐘／每日限額與 Garmin 速率控制）。"""
 from __future__ import annotations
 
 import threading

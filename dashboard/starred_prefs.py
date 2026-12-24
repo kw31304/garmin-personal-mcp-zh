@@ -1,4 +1,4 @@
-"""Persistence and normalization helpers for Strava starred segment management."""
+"""Strava 星號路段管理系統（群組、別名與目標時間）設定正規化與讀寫工具。"""
 from __future__ import annotations
 
 import re

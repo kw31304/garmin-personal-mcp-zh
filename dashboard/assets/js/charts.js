@@ -1,4 +1,4 @@
-/* SVG Charts: Smooth Area Spline, Rounded Pill Bar, Interactive Donut & Scrub Bindings */
+/* SVG 圖表模組：平滑面積折線圖、圓角長條圖、互動圓環圖與多圖同步游標 */
 (() => {
   const GS = (window.GS = window.GS || {});
   const { esc } = GS.core;

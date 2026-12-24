@@ -1,4 +1,4 @@
-"""Reverse-geocode Strava activity start coordinates into compact city/township labels."""
+"""Strava 活動起點座標反向地理編碼（轉換為精簡縣市．鄉鎮市區標籤與快取）。"""
 from __future__ import annotations
 
 import json

@@ -1,0 +1,182 @@
+/* ==========================================================================
+   Garmin + Strava 空間毛玻璃儀錶板設計系統
+   溫潤透亮 visionOS 風格玻璃擬態（預設淺色＋深色模式）
+   ========================================================================== */
+
+:root,
+[data-theme="light"] {
+  --bg: #d9cfc4;
+  --text: #18181b;
+  --text-strong: #111113;
+  --muted: #57534e;
+  --muted-soft: #78716c;
+  --tip-text: #292524;
+
+  /* Spatial frosted surfaces */
+  --stage-bg: rgba(246, 241, 235, 0.44);
+  --stage-border: rgba(255, 255, 255, 0.56);
+  --stage-shadow: 0 28px 80px rgba(34, 22, 12, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+
+  --card: rgba(255, 255, 255, 0.46);
+  --card-hover: rgba(255, 255, 255, 0.58);
+  --card-2: rgba(255, 255, 255, 0.54);
+  --card-inner: rgba(255, 255, 255, 0.64);
+  --card-border: rgba(255, 255, 255, 0.58);
+  --card-shadow: 0 10px 30px rgba(34, 22, 12, 0.06), inset 0 1px 0 rgba(255, 255, 255, 0.78);
+
+  --cal-cell-bg: rgba(255, 255, 255, 0.64);
+  --cal-cell-hover: rgba(255, 255, 255, 0.84);
+  --cal-cell-empty: rgba(255, 255, 255, 0.14);
+  --cal-cell-selected-bg: rgba(255, 255, 255, 0.94);
+  --cal-neon-a: #fb5607;
+  --cal-neon-b: #0284c7;
+  --cal-neon-glow-a: rgba(251, 86, 7, 0.56);
+  --cal-neon-glow-a-soft: rgba(251, 86, 7, 0.24);
+  --cal-neon-glow-b: rgba(2, 132, 199, 0.56);
+  --cal-neon-glow-b-soft: rgba(2, 132, 199, 0.24);
+
+  --header-bg: rgba(98, 76, 58, 0.34);
+  --header-border: rgba(255, 255, 255, 0.40);
+  --header-text: #ffffff;
+  --header-sub-bg: rgba(30, 22, 16, 0.22);
+  --header-shadow: 0 12px 32px rgba(28, 18, 10, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+
+  --rail-bg: rgba(96, 76, 60, 0.34);
+  --rail-border: rgba(255, 255, 255, 0.42);
+  --rail-shadow: 0 16px 36px rgba(28, 18, 10, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+
+  --dock-bg: rgba(96, 76, 60, 0.42);
+  --dock-border: rgba(255, 255, 255, 0.46);
+  --dock-shadow: 0 18px 42px rgba(24, 16, 10, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.48);
+  --dock-text: rgba(255, 255, 255, 0.92);
+  --dock-active-bg: #ffffff;
+  --dock-active-text: #18181b;
+  --dock-active-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+
+  --seg-bg: rgba(255, 255, 255, 0.42);
+  --seg-border: rgba(255, 255, 255, 0.56);
+  --seg-active-bg: #18181b;
+  --seg-active-text: #ffffff;
+
+  --ink-solid: #18181b;
+  --ink-solid-text: #ffffff;
+  --pill-surface: rgba(255, 255, 255, 0.64);
+  --pill-surface-hover: rgba(255, 255, 255, 0.88);
+  --input-bg: rgba(255, 255, 255, 0.56);
+  --log-bg: rgba(255, 255, 255, 0.52);
+
+  --border: rgba(24, 24, 27, 0.08);
+  --border-strong: rgba(24, 24, 27, 0.14);
+  --grid-line: rgba(24, 24, 27, 0.09);
+  --badge-bg: rgba(24, 24, 27, 0.07);
+  --shadow: var(--card-shadow);
+
+  --modal-backdrop: rgba(26, 19, 14, 0.44);
+  --modal-bg: rgba(247, 243, 238, 0.86);
+
+  /* Accent tokens */
+  --strava: #ea580c;
+  --garmin: #0284c7;
+  --teal: #0d9488;
+  --green: #059669;
+  --indigo: #4f46e5;
+  --amber: #d97706;
+  --rose: #e11d48;
+  --radius: 22px;
+
+  /* Compat tokens */
+  --glass-nav-bg: var(--dock-bg);
+  --glass-nav-border: var(--dock-border);
+  --glass-nav-shadow: var(--dock-shadow);
+  --glass-pill-bg: var(--pill-surface);
+  --glass-pill-hover: var(--pill-surface-hover);
+  --glass-pill-border: var(--card-border);
+  --glass-pill-inset: inset 0 1px 0 rgba(255, 255, 255, 0.72);
+}
+
+[data-theme="dark"] {
+  --bg: #131110;
+  --text: #f5f5f4;
+  --text-strong: #ffffff;
+  --muted: #a8a29e;
+  --muted-soft: #78716c;
+  --tip-text: #e7e5e4;
+
+  --stage-bg: rgba(26, 23, 21, 0.56);
+  --stage-border: rgba(255, 255, 255, 0.16);
+  --stage-shadow: 0 32px 84px rgba(0, 0, 0, 0.58), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+
+  --card: rgba(38, 34, 31, 0.54);
+  --card-hover: rgba(48, 43, 39, 0.66);
+  --card-2: rgba(255, 255, 255, 0.06);
+  --card-inner: rgba(255, 255, 255, 0.08);
+  --card-border: rgba(255, 255, 255, 0.12);
+  --card-shadow: 0 12px 32px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+
+  --cal-cell-bg: rgba(255, 255, 255, 0.07);
+  --cal-cell-hover: rgba(255, 255, 255, 0.13);
+  --cal-cell-empty: rgba(255, 255, 255, 0.02);
+  --cal-cell-selected-bg: rgba(255, 255, 255, 0.18);
+  --cal-neon-a: #ff7733;
+  --cal-neon-b: #38bdf8;
+  --cal-neon-glow-a: rgba(255, 119, 51, 0.62);
+  --cal-neon-glow-a-soft: rgba(255, 119, 51, 0.30);
+  --cal-neon-glow-b: rgba(56, 189, 248, 0.62);
+  --cal-neon-glow-b-soft: rgba(56, 189, 248, 0.30);
+
+  --header-bg: rgba(34, 30, 27, 0.56);
+  --header-border: rgba(255, 255, 255, 0.16);
+  --header-text: #fafaf9;
+  --header-sub-bg: rgba(0, 0, 0, 0.28);
+  --header-shadow: 0 14px 36px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+  --rail-bg: rgba(36, 32, 29, 0.58);
+  --rail-border: rgba(255, 255, 255, 0.16);
+  --rail-shadow: 0 18px 40px rgba(0, 0, 0, 0.46), inset 0 1px 0 rgba(255, 255, 255, 0.16);
+
+  --dock-bg: rgba(34, 30, 27, 0.68);
+  --dock-border: rgba(255, 255, 255, 0.18);
+  --dock-shadow: 0 20px 48px rgba(0, 0, 0, 0.56), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --dock-text: rgba(255, 255, 255, 0.78);
+  --dock-active-bg: #ffffff;
+  --dock-active-text: #18181b;
+  --dock-active-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+
+  --seg-bg: rgba(255, 255, 255, 0.07);
+  --seg-border: rgba(255, 255, 255, 0.14);
+  --seg-active-bg: #f5f5f4;
+  --seg-active-text: #18181b;
+
+  --ink-solid: #f5f5f4;
+  --ink-solid-text: #18181b;
+  --pill-surface: rgba(255, 255, 255, 0.09);
+  --pill-surface-hover: rgba(255, 255, 255, 0.16);
+  --input-bg: rgba(255, 255, 255, 0.08);
+  --log-bg: rgba(0, 0, 0, 0.28);
+
+  --border: rgba(255, 255, 255, 0.10);
+  --border-strong: rgba(255, 255, 255, 0.20);
+  --grid-line: rgba(255, 255, 255, 0.09);
+  --badge-bg: rgba(255, 255, 255, 0.10);
+  --shadow: var(--card-shadow);
+
+  --modal-backdrop: rgba(8, 7, 6, 0.72);
+  --modal-bg: rgba(28, 25, 23, 0.90);
+
+  --strava: #fb7129;
+  --garmin: #38bdf8;
+  --teal: #14b8a6;
+  --green: #34d399;
+  --indigo: #818cf8;
+  --amber: #fbbf24;
+  --rose: #fb7185;
+  --radius: 22px;
+
+  --glass-nav-bg: var(--dock-bg);
+  --glass-nav-border: var(--dock-border);
+  --glass-nav-shadow: var(--dock-shadow);
+  --glass-pill-bg: var(--pill-surface);
+  --glass-pill-hover: var(--pill-surface-hover);
+  --glass-pill-border: var(--card-border);
+  --glass-pill-inset: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}

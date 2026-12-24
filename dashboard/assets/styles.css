@@ -1,6 +1,8 @@
+/* 由 dashboard/assets/css/*.css 自動合併產出 — 請編輯 assets/css/ 下的模組原始檔 */
+
 /* ==========================================================================
-   Garmin + Strava Spatial Frosted Glass Dashboard Design System
-   Warm luminous visionOS-inspired glassmorphism (Light default + Dark mode)
+   Garmin + Strava 空間毛玻璃儀錶板設計系統
+   溫潤透亮 visionOS 風格玻璃擬態（預設淺色＋深色模式）
    ========================================================================== */
 
 :root,
@@ -180,8 +182,7 @@
   --glass-pill-border: var(--card-border);
   --glass-pill-inset: inset 0 1px 0 rgba(255, 255, 255, 0.16);
 }
-
-/* ---------------- Base & Warm Spatial Ambient Backdrop ---------------- */
+/* ---------------- 基礎排版、溫潤環境背景與頂部導覽列 ---------------- */
 * { box-sizing: border-box; }
 html {
   min-height: 100%;
@@ -536,8 +537,7 @@ img.ico-raw {
   border: 1px solid var(--stage-border);
   box-shadow: var(--stage-shadow);
 }
-
-/* ---------------- Page Hero Header & Top Segmented Subtabs ---------------- */
+/* ---------------- 頁面標頭、吸頂子分頁切換列與手機底部 Dock ---------------- */
 .page-head {
   display: flex;
   flex-wrap: wrap;
@@ -766,8 +766,7 @@ body.mgr-open .bottom-nav {
   filter: none;
   opacity: 1;
 }
-
-/* ---------------- Section Titles, Grids & Frosted Cards ---------------- */
+/* ---------------- 區塊標題、Bento 網格排版與毛玻璃卡片 ---------------- */
 .section-title {
   font-size: 1.02rem;
   font-weight: 700;
@@ -928,8 +927,7 @@ body.mgr-open .bottom-nav {
 [data-theme="dark"] .badge-today { background: rgba(251, 113, 41, 0.22); color: #fdba74; }
 
 .empty-note { color: var(--muted); font-size: 0.88rem; padding: 14px 0; }
-
-/* ---------------- Training Calendar (Unwrapped Fixed Top + Scrollable Bottom List) ---------------- */
+/* ---------------- 訓練日曆（置頂固定月曆與可捲動底部清單） ---------------- */
 body[data-page="calendar"] .app-shell {
   height: 100dvh;
   overflow: hidden;
@@ -1231,7 +1229,7 @@ body[data-page="calendar"] .cal-cell {
   flex-shrink: 0;
 }
 .cal-summary strong { color: var(--text-strong); }
-
+/* ---------------- 日曆活動／健康詳情雙向滑動彈窗 ---------------- */
 .cal-modal-dialog {
   position: relative;
   width: min(560px, 100%);
@@ -1433,7 +1431,7 @@ body[data-page="calendar"] .cal-cell {
   height: 15px;
   vertical-align: 0;
 }
-
+/* ---------------- 月曆網格日期格、運動標記與霓虹選取框 ---------------- */
 .cal-stage {
   position: relative;
   overflow: hidden;
@@ -1653,8 +1651,7 @@ body[data-page="calendar"] .cal-cell {
   color: var(--text-strong);
   margin-top: 2px;
 }
-
-/* ---------------- Donut & Category Progress Breakdown (Image 2 Style) ---------------- */
+/* ---------------- SVG 圓環圖、分類進度與多圖表互動提示 ---------------- */
 .donut-panel {
   display: flex;
   flex-direction: column;
@@ -1858,7 +1855,72 @@ body[data-page="calendar"] .cal-cell {
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
 }
 
-/* ---------------- Tables & Activity Cards (Image 3 Style) ---------------- */
+
+/* ---------------- Recovery Synchronized Chart Stack ---------------- */
+.hl-sync-bar {
+  position: sticky;
+  top: 122px;
+  z-index: 12;
+  margin-top: 16px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: var(--modal-bg);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.hl-sync-date {
+  font-weight: 800;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.hl-sync-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.hl-sync-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--card-inner);
+  border: 1px solid var(--border);
+  font-size: 0.74rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.hl-sync-chip strong { color: var(--text-strong); font-weight: 700; }
+.hl-sync-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 12px;
+}
+.hl-sync-card {
+  padding: 14px 16px 12px;
+}
+.hl-sync-card .chart-tip {
+  min-height: 18px;
+  font-size: 0.76rem;
+}
+@media (max-width: 640px) {
+  .hl-sync-bar { top: 108px; padding: 8px 10px; gap: 6px; }
+  .hl-sync-chip { font-size: 0.70rem; padding: 2px 7px; }
+  .hl-sync-card { padding: 12px 12px 10px; }
+}
+/* ---------------- 資料表格、年份篩選與控制膠囊 ---------------- */
 .table-wrap { width: 100%; overflow-x: auto; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }
 th, td {
@@ -2114,8 +2176,7 @@ select.input-ctl option { background: #ffffff; color: #18181b; }
   white-space: pre-wrap;
   word-break: break-word;
 }
-
-/* ---------------- Starred Segment Management System ---------------- */
+/* ---------------- Strava 星號路段管理系統與地圖工作區 ---------------- */
 .grp-pills-bar {
   display: flex;
   flex-wrap: wrap;
@@ -2388,8 +2449,7 @@ details summary {
   gap: 8px;
 }
 details summary::-webkit-details-marker { display: none; }
-
-/* ---------------- Responsive Breakpoints ---------------- */
+/* ---------------- 窄螢幕響應式斷點與 PWA 下拉重新整理 ---------------- */
 @media (max-width: 1080px) {
   .side-rail { display: none; }
   .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -2491,70 +2551,6 @@ details summary::-webkit-details-marker { display: none; }
   }
 }
 
-/* ---------------- Recovery Synchronized Chart Stack ---------------- */
-.hl-sync-bar {
-  position: sticky;
-  top: 122px;
-  z-index: 12;
-  margin-top: 16px;
-  padding: 10px 14px;
-  border-radius: 16px;
-  background: var(--modal-bg);
-  border: 1px solid var(--card-border);
-  box-shadow: var(--card-shadow);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  font-size: 0.78rem;
-  color: var(--muted);
-}
-.hl-sync-date {
-  font-weight: 800;
-  color: var(--text-strong);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-.hl-sync-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  align-items: center;
-}
-.hl-sync-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  background: var(--card-inner);
-  border: 1px solid var(--border);
-  font-size: 0.74rem;
-  color: var(--muted);
-  font-variant-numeric: tabular-nums;
-}
-.hl-sync-chip strong { color: var(--text-strong); font-weight: 700; }
-.hl-sync-stack {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  margin-top: 12px;
-}
-.hl-sync-card {
-  padding: 14px 16px 12px;
-}
-.hl-sync-card .chart-tip {
-  min-height: 18px;
-  font-size: 0.76rem;
-}
-@media (max-width: 640px) {
-  .hl-sync-bar { top: 108px; padding: 8px 10px; gap: 6px; }
-  .hl-sync-chip { font-size: 0.70rem; padding: 2px 7px; }
-  .hl-sync-card { padding: 12px 12px 10px; }
-}
 
 /* ---------------- Pull to Refresh (iOS PWA Friendly) ---------------- */
 .ptr-pill {

@@ -1,4 +1,4 @@
-/* Garmin + Strava Multi-Page Dashboard Entry Bootstrapper & Instant Soft Router */
+/* Garmin + Strava 多頁儀錶板共用啟動入口與無刷新軟切換路由 */
 (() => {
   const GS = (window.GS = window.GS || {});
   const core = GS.core;
@@ -11,7 +11,7 @@
       title: "訓練日曆",
       subtitle: "Garmin 健康指標與 Strava 運動紀錄整合於同一張日曆",
       rootId: "page-calendar",
-      scripts: ["assets/js/core.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/page-calendar.js"],
+      scripts: ["assets/js/core.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/cal-modal.js", "assets/js/page-calendar.js"],
     },
     sport: {
       href: "sport.html",
@@ -24,8 +24,11 @@
         "assets/js/swipe.js",
         "assets/js/sync.js",
         "assets/js/starred-prefs.js",
+        "assets/js/starred-geo.js",
+        "assets/js/starred-elev.js",
         "assets/js/starred-map.js",
         "assets/js/starred-modal.js",
+        "assets/js/starred-table.js",
         "assets/js/starred-ui.js",
         "assets/js/page-sport.js",
       ],

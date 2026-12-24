@@ -1,4 +1,4 @@
-/* Shared horizontal drag/touch swipe & stage slide transitions */
+/* 共用水平拖曳／觸控滑動切換手勢與舞台過場動畫模組 */
 (() => {
   const GS = (window.GS = window.GS || {});
 

@@ -1,0 +1,202 @@
+/* ---------------- 日曆活動／健康詳情雙向滑動彈窗 ---------------- */
+.cal-modal-dialog {
+  position: relative;
+  width: min(560px, 100%);
+  touch-action: pan-y;
+}
+.cal-modal-grabber {
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+  padding: 8px 0 2px;
+  cursor: grab;
+  touch-action: none;
+}
+.cal-modal-grabber span {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border-strong);
+}
+.cal-modal-slide-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  will-change: transform, opacity;
+}
+.cal-modal-slide-wrap.cal-enter {
+  animation: calSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.cal-modal-slide-wrap .mgr-modal-head {
+  padding-top: 8px;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+.cal-modal-pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+}
+.cal-modal-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.cal-modal-dot {
+  position: relative;
+  appearance: none;
+  width: 7px;
+  height: 7px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-strong);
+  cursor: pointer;
+  transition: width 0.18s ease, background-color 0.18s ease;
+}
+.cal-modal-dot::after {
+  content: "";
+  position: absolute;
+  inset: -8px -4px;
+}
+.cal-modal-dot.active {
+  width: 20px;
+  background: var(--ink-solid);
+}
+.cal-modal-pager-meta {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.cal-modal-badges {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cal-modal-date {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.cal-modal-title {
+  margin: 10px 0 0;
+  font-size: 1.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+  line-height: 1.3;
+  word-break: break-word;
+}
+.cal-modal-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.cal-modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+.cal-modal-action-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 9px 14px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--pill-surface);
+  color: var(--text-strong);
+  font-size: 0.80rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 0.15s ease, transform 0.15s ease;
+}
+.cal-modal-action-link:hover {
+  background: var(--pill-surface-hover);
+}
+.cal-modal-action-link.primary {
+  background: var(--strava);
+  border-color: var(--strava);
+  color: #ffffff;
+}
+.cal-modal-action-link.primary img.ico,
+.cal-modal-action-link.primary .ico-raw {
+  filter: brightness(0) invert(1);
+}
+.cal-modal-health-strip {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+.cal-modal-health-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--muted);
+}
+.cal-modal-health-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  font-size: 0.80rem;
+  color: var(--muted);
+}
+.cal-modal-health-inline strong {
+  color: var(--text-strong);
+}
+.cal-modal-act-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.cal-modal-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 13px;
+  border-radius: 999px;
+  border: 1px solid var(--card-border);
+  background: var(--pill-surface);
+  color: var(--text-strong);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, transform 0.14s ease;
+}
+.cal-modal-pill:hover {
+  background: var(--pill-surface-hover);
+}
+.cal-modal-pill .cal-dot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+}
+.cal-modal-close {
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  flex-shrink: 0;
+}
+.cal-modal-close img.ico {
+  width: 15px;
+  height: 15px;
+  vertical-align: 0;
+}

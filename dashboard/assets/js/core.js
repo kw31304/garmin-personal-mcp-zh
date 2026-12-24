@@ -1,4 +1,4 @@
-/* Shared core utilities, formatters, scroll/storage helpers, theme & subtab controls */
+/* 共用核心工具：資料格式轉換、捲動狀態記憶、主題切換與吸頂子分頁控制 */
 (() => {
   const GS = (window.GS = window.GS || {});
   GS.pages = GS.pages || {};

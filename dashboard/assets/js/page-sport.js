@@ -1,4 +1,4 @@
-/* Page 2: Sport Statistics (Overview, Trends, History, Records & Starred Segments) */
+/* 分頁 2：運動統計（運動總覽、趨勢分析、歷史清單、個人最佳與星號路段） */
 (() => {
   const GS = (window.GS = window.GS || {});
   const {

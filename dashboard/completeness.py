@@ -1,4 +1,4 @@
-"""Local vs Garmin & Strava data completeness auditing and remote comparison."""
+"""Garmin 與 Strava 本機快取完整度稽核及遠端活動數量比對模組。"""
 from __future__ import annotations
 
 from collections import Counter

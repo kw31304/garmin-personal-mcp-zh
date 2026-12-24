@@ -1,4 +1,4 @@
-/* Starred Segment Quick-Edit Bar & Full Management Modal */
+/* 星號路段快速編輯列與群組／別名管理系統彈窗 */
 (() => {
   const GS = (window.GS = window.GS || {});
   const { esc, ico } = GS.core;
