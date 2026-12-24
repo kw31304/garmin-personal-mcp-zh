@@ -4,12 +4,16 @@
   overflow: hidden;
   margin: -4px -8px -10px;
   border-radius: 16px;
+  isolation: isolate;
+  transform: translateZ(0);
   transition: height 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .hist-stage {
   position: relative;
   overflow: hidden;
   border-radius: 16px;
+  isolation: isolate;
+  transform: translateZ(0);
   transition: height 0.26s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .cal-grid {
@@ -20,6 +24,8 @@
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
   will-change: transform, opacity;
 }
@@ -27,6 +33,8 @@
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   transition: transform 0.26s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
   will-change: transform, opacity;
 }
@@ -36,6 +44,8 @@
   top: 0; left: 0; right: 0;
   pointer-events: none;
   z-index: 1;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
   animation: calSlideOut 0.26s cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 .cal-grid.cal-enter, .hist-pane.cal-enter {
