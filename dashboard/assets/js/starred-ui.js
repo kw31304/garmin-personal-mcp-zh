@@ -68,7 +68,6 @@
           <button type="button" class="grp-pill${curGroupFilter === "__ungrouped__" ? " active" : ""}" data-grp="__ungrouped__">
             未分組 <span class="grp-cnt">${ungroupedCount}</span>
           </button>` : ""}
-        <button type="button" class="grp-pill grp-pill-add" id="starred-add-grp-pill" title="新增路段群組">＋ 群組</button>
         ${hiddenCount > 0 ? `
           <button type="button" class="grp-pill${curGroupFilter === "__hidden__" ? " active" : ""}" data-grp="__hidden__" style="margin-left:auto">
             已隱藏 <span class="grp-cnt">${hiddenCount}</span>
@@ -84,10 +83,6 @@
       pillBar.querySelector("#starred-mgr-btn")?.addEventListener("click", () => {
         editor?.toggleMgr();
         pillBar.querySelector("#starred-mgr-btn")?.classList.toggle("active", editor?.isMgrOpen());
-      });
-      pillBar.querySelector("#starred-add-grp-pill")?.addEventListener("click", () => {
-        if (!editor?.isMgrOpen()) editor?.toggleMgr();
-        setTimeout(() => document.getElementById("mgr-new-grp-name")?.focus(), 40);
       });
     };
 
