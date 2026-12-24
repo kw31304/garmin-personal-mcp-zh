@@ -131,6 +131,7 @@ PAGE_SCRIPTS: dict[str, list[str]] = {
         "assets/js/core.js",
         "assets/js/swipe.js",
         "assets/js/sync.js",
+        "assets/js/starred-geo.js",
         "assets/js/cal-modal.js",
         "assets/js/page-calendar.js",
     ],

@@ -274,12 +274,16 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         aid = item.get("activity_id")
         if aid and str(aid) in loc_map:
             item["location"] = loc_map[str(aid)]
+        poly = ((a.get("map") or {}).get("summary_polyline")) or ((a.get("map") or {}).get("polyline"))
         if aid:
             det_path = detail_dir / str(aid) / "detail.json"
             if det_path.is_file():
                 det = read_json(det_path, {}) or {}
                 if det.get("calories") is not None:
                     item["calories"] = int(round(float(det["calories"])))
+                if not poly:
+                    det_map = det.get("map") or {}
+                    poly = det_map.get("summary_polyline") or det_map.get("polyline")
                 if starred_map:
                     for eff in (det.get("segment_efforts") or []):
                         seg = eff.get("segment") or {}
@@ -308,6 +312,8 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
                             "pr_rank": eff.get("pr_rank"),
                             "kom_rank": eff.get("kom_rank"),
                         })
+        if poly:
+            item["polyline"] = poly
         calendar_by_date[d_str].append(item)
 
     starred_segments: list[dict[str, Any]] = []
@@ -359,6 +365,7 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         "daily_30": dict(daily_workouts),
         "calendar_by_date": dict(calendar_by_date),
         "geo_enriched": 2,
+        "poly_enriched": 1,
         "starred_segments": starred_segments,
         "starred_prefs": load_starred_prefs(strava_dir.parent),
     }

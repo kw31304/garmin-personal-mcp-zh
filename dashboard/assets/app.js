@@ -11,7 +11,7 @@
       title: "訓練日曆",
       subtitle: "Garmin 健康指標與 Strava 運動紀錄整合於同一張日曆",
       rootId: "page-calendar",
-      scripts: ["assets/js/core.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/cal-modal.js", "assets/js/page-calendar.js"],
+      scripts: ["assets/js/core.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/starred-geo.js", "assets/js/cal-modal.js", "assets/js/page-calendar.js"],
     },
     sport: {
       href: "sport.html",

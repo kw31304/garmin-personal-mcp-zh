@@ -25,6 +25,11 @@
   min-height: 0;
   will-change: transform, opacity;
 }
+.cal-modal-slide-wrap.dragging {
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grabbing;
+}
 .cal-modal-slide-wrap.cal-enter {
   animation: calSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -96,6 +101,55 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
+}
+.cal-modal-route {
+  position: relative;
+  margin-bottom: 12px;
+  border-radius: 18px;
+  border: 1px solid var(--card-border);
+  background: var(--card-inner);
+  overflow: hidden;
+}
+.cal-modal-route-box {
+  position: relative;
+  width: 100%;
+  height: 184px;
+}
+.cal-modal-route-svg,
+.cal-modal-route-gmap {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.cal-modal-route-gmap {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.24s ease;
+}
+.cal-modal-route-gmap.is-ready {
+  opacity: 1;
+}
+.cal-modal-route-legend {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 12px 8px;
+  border-top: 1px solid var(--border);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.cal-modal-route-pts {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+.cal-modal-route-pts > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
 }
 .cal-modal-actions {
   display: flex;

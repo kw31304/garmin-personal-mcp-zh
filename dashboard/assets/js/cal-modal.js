@@ -1,7 +1,7 @@
 /* 訓練日曆活動與健康詳情彈窗（支援雙向手勢滑動與下拉關閉） */
 (() => {
   const GS = (window.GS = window.GS || {});
-  const { esc, ico, sportColor, fmtTeLabel } = GS.core;
+  const { DATA, esc, ico, sportColor, fmtTeLabel, getTheme } = GS.core;
 
   let ACTIVE_MODAL_CLEANUP = null;
 
@@ -79,7 +79,19 @@
         <div class="cal-modal-grabber" aria-hidden="true"><span></span></div>
         <div class="cal-modal-slide-wrap" id="cal-modal-slide-wrap">
           <div class="mgr-modal-head" id="cal-modal-head"></div>
-          <div class="mgr-modal-body" id="cal-modal-body"></div>
+          <div class="mgr-modal-body" id="cal-modal-body">
+            <div class="cal-modal-route" id="cal-modal-route" hidden>
+              <div class="cal-modal-route-box" id="cal-modal-route-box"></div>
+              <div class="cal-modal-route-legend">
+                <span class="cal-modal-route-tag" id="cal-modal-route-tag">GPX 路線預覽</span>
+                <span class="cal-modal-route-pts">
+                  <span><i class="seg-map-dot-start"></i>起點</span>
+                  <span><i class="seg-map-dot-end"></i>終點</span>
+                </span>
+              </div>
+            </div>
+            <div id="cal-modal-content"></div>
+          </div>
         </div>
       </div>`;
     document.body.appendChild(backdrop);
@@ -88,6 +100,11 @@
     const slideWrapEl = backdrop.querySelector("#cal-modal-slide-wrap");
     const headEl = backdrop.querySelector("#cal-modal-head");
     const bodyEl = backdrop.querySelector("#cal-modal-body");
+    const contentEl = backdrop.querySelector("#cal-modal-content");
+    const routeEl = backdrop.querySelector("#cal-modal-route");
+    const routeCtrl = GS.starredGeo?.createModalRouteMapController
+      ? GS.starredGeo.createModalRouteMapController(routeEl, DATA?.google_maps_api_key || "", getTheme)
+      : null;
     let dismissTimer = null;
     let enterTimer = null;
 
@@ -96,19 +113,14 @@
       const slideDateIso = s.dateIso || dateIso || "";
       const selTitle = slideDateIso ? formatDayTitle(slideDateIso) : "";
       const slideHealth = healthByDate ? (healthByDate[slideDateIso] || null) : selHealth;
-      const pagerNavHtml = slides.length > 12
-        ? `<div class="cal-modal-dots">
-            <button type="button" class="cal-modal-pill cal-modal-close" data-slide-to="${Math.max(0, slideIdx - 1)}" ${slideIdx <= 0 ? "disabled" : ""} aria-label="上一筆">${ico("chevron-left", "ico ico-sm")}</button>
-            <button type="button" class="cal-modal-pill cal-modal-close" data-slide-to="${Math.min(slides.length - 1, slideIdx + 1)}" ${slideIdx >= slides.length - 1 ? "disabled" : ""} aria-label="下一筆">${ico("chevron-right", "ico ico-sm")}</button>
-          </div>`
-        : `<div class="cal-modal-dots" role="tablist" aria-label="切換當日詳情">
-            ${slides.map((item, i) => `
-              <button type="button" class="cal-modal-dot${i === slideIdx ? " active" : ""}" data-slide-to="${i}" title="${esc(item.label)}" aria-label="切換至${esc(item.label)}" aria-selected="${i === slideIdx ? "true" : "false"}"></button>
-            `).join("")}
-          </div>`;
+      const navBtns = `
+        <div class="cal-modal-dots">
+          <button type="button" class="cal-modal-pill cal-modal-close" data-slide-to="${Math.max(0, slideIdx - 1)}" ${slideIdx <= 0 ? "disabled" : ""} aria-label="上一筆">${ico("chevron-left", "ico ico-sm")}</button>
+          <button type="button" class="cal-modal-pill cal-modal-close" data-slide-to="${Math.min(slides.length - 1, slideIdx + 1)}" ${slideIdx >= slides.length - 1 ? "disabled" : ""} aria-label="下一筆">${ico("chevron-right", "ico ico-sm")}</button>
+        </div>`;
       const pagerHtml = slides.length > 1 ? `
         <div class="cal-modal-pager">
-          ${pagerNavHtml}
+          ${navBtns}
           <span class="cal-modal-pager-meta">${slideIdx + 1} / ${slides.length}</span>
         </div>` : "";
 
@@ -196,7 +208,17 @@
       slideWrapEl.style.transform = "";
       slideWrapEl.style.opacity = "";
       headEl.innerHTML = headHtml;
-      bodyEl.innerHTML = bodyHtml;
+      if (contentEl) contentEl.innerHTML = bodyHtml;
+      else bodyEl.innerHTML = bodyHtml;
+      if (routeCtrl) {
+        const activeSlide = slides[curSlideIdx];
+        if (activeSlide && activeSlide.mode === "activity") {
+          const activeAct = activeSlide.act || selActs[activeSlide.actIdx];
+          routeCtrl.update(activeAct?.polyline || "", sportColor(activeAct?.type));
+        } else {
+          routeCtrl.update("", "");
+        }
+      }
       bodyEl.scrollTop = 0;
       if (dir) {
         slideWrapEl.style.setProperty("--enter-x", dir === "prev" ? "-26%" : "26%");
@@ -232,6 +254,7 @@
       document.removeEventListener("keydown", onKeyDown);
       if (dismissTimer) { clearTimeout(dismissTimer); dismissTimer = null; }
       if (enterTimer) { clearTimeout(enterTimer); enterTimer = null; }
+      routeCtrl?.destroy();
     };
 
     backdrop.addEventListener("click", e => {

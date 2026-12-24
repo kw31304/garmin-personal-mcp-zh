@@ -97,12 +97,15 @@ def upgrade_payload_if_needed(
 ) -> tuple[dict[str, Any], str | None]:
     """Rebuild and persist Blob payload once when an older cached payload lacks location enrichment."""
     strava_part = cached.get("strava") or {}
-    if strava_part.get("geo_enriched") == 2 or int(strava_part.get("total_activities") or 0) <= 0:
+    if (
+        strava_part.get("geo_enriched") == 2
+        and strava_part.get("poly_enriched") == 1
+    ) or int(strava_part.get("total_activities") or 0) <= 0:
         return cached, None
     with _UPGRADE_LOCK:
         latest = store.get_payload() or cached
         latest_strava = latest.get("strava") or {}
-        if latest_strava.get("geo_enriched") == 2:
+        if latest_strava.get("geo_enriched") == 2 and latest_strava.get("poly_enriched") == 1:
             return latest, store._head_etag("garmin-strava/payload.json.gz")
         try:
             store.hydrate_data_dir(data_dir)
