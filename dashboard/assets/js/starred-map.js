@@ -4,7 +4,7 @@
   const { DATA, ssGet, ssSet, esc, ico, getTheme } = GS.core;
   const {
     decodePolyline, renderRouteFallbackSvg, bindFallbackSvgHover,
-    ensureGoogleMaps, isGoogleMapsFailed, makeGoogleDotMarkerEl,
+    ensureGoogleMaps, ensureLeaflet, getStreetTileConfig, isGoogleMapsFailed, makeGoogleDotMarkerEl,
   } = GS.starredGeo;
   const { buildElevProfileData, renderElevProfileHtml, createElevSyncController } = GS.starredElev;
 
@@ -124,9 +124,7 @@
 
       let tileLayer = null;
       const applyStreetTiles = () => {
-        const cfg = getTheme() === "dark"
-          ? { url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", attr: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 19 }
-          : { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attr: "&copy; OpenStreetMap contributors", maxZoom: 19 };
+        const cfg = getStreetTileConfig(getTheme());
         if (tileLayer) map.removeLayer(tileLayer);
         tileLayer = L.tileLayer(cfg.url, { attribution: cfg.attr, maxZoom: cfg.maxZoom }).addTo(map);
       };
@@ -264,31 +262,6 @@
         disposeInstance();
       });
       return true;
-    };
-
-    let _leafletPromise = null;
-    const ensureLeaflet = () => {
-      if (window.L) return Promise.resolve(true);
-      if (_leafletPromise) return _leafletPromise;
-      if (!document.head || typeof document.createElement !== "function") return Promise.resolve(false);
-      _leafletPromise = new Promise(resolve => {
-        if (!document.querySelector('link[data-gs-leaflet="1"]')) {
-          const lnk = document.createElement("link");
-          lnk.rel = "stylesheet";
-          lnk.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
-          lnk.crossOrigin = "";
-          lnk.dataset.gsLeaflet = "1";
-          document.head.appendChild(lnk);
-        }
-        const sc = document.createElement("script");
-        sc.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
-        sc.crossOrigin = "";
-        sc.async = true;
-        sc.onload = () => resolve(Boolean(window.L));
-        sc.onerror = () => resolve(false);
-        document.head.appendChild(sc);
-      });
-      return _leafletPromise;
     };
 
     const mountLeafletFallback = () => {

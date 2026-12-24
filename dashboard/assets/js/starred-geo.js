@@ -113,6 +113,37 @@
     fbSvg.addEventListener("mouseleave", onClear);
   }
 
+  let _leafletPromise = null;
+  function getStreetTileConfig(theme) {
+    return theme === "dark"
+      ? { url: "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", attr: "&copy; OpenStreetMap &copy; CARTO", maxZoom: 19 }
+      : { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", attr: "&copy; OpenStreetMap contributors", maxZoom: 19 };
+  }
+
+  function ensureLeaflet() {
+    if (window.L) return Promise.resolve(true);
+    if (_leafletPromise) return _leafletPromise;
+    if (typeof document === "undefined" || !document.head || typeof document.createElement !== "function") return Promise.resolve(false);
+    _leafletPromise = new Promise(resolve => {
+      if (!document.querySelector('link[data-gs-leaflet="1"]')) {
+        const lnk = document.createElement("link");
+        lnk.rel = "stylesheet";
+        lnk.href = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+        lnk.crossOrigin = "";
+        lnk.dataset.gsLeaflet = "1";
+        document.head.appendChild(lnk);
+      }
+      const sc = document.createElement("script");
+      sc.src = "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js";
+      sc.crossOrigin = "";
+      sc.async = true;
+      sc.onload = () => resolve(Boolean(window.L));
+      sc.onerror = () => resolve(false);
+      document.head.appendChild(sc);
+    });
+    return _leafletPromise;
+  }
+
   let _gmapsPromise = null;
   let _gmapsFailed = false;
   let _gmapsLibs = null;
@@ -228,18 +259,94 @@
 
     let destroyed = false;
     let map = null, haloLine = null, routeLine = null, startMarker = null, endMarker = null;
-    let gmapsLoading = false, mapReady = false, stallTimer = null;
+    let lMap = null, lHalo = null, lRoute = null, lStart = null, lEnd = null, lTiles = null;
+    let gmapsLoading = false, leafletLoading = false, mapReady = false, stallTimer = null;
     let pendingPts = null, pendingColor = "#fc5200", BoundsCtor = null;
 
-    const revertToSvgOnly = () => {
+    const disposeGmap = () => {
+      const gm = window.google && window.google.maps;
+      if (startMarker) { startMarker.map = null; startMarker = null; }
+      if (endMarker) { endMarker.map = null; endMarker = null; }
+      if (haloLine) { haloLine.setMap(null); haloLine = null; }
+      if (routeLine) { routeLine.setMap(null); routeLine = null; }
+      if (map && gm?.event) { gm.event.clearInstanceListeners(map); }
+      map = null;
+    };
+
+    const applyRouteToLeaflet = (pts, color) => {
+      if (!lMap || !pts || pts.length < 2) return;
+      lHalo.setLatLngs(pts);
+      lRoute.setLatLngs(pts);
+      lRoute.setStyle({ color });
+      lStart.setLatLng(pts[0]);
+      lEnd.setLatLng(pts[pts.length - 1]);
+      if (mapReady && tagEl) tagEl.textContent = "OpenStreetMap";
+      const fit = () => {
+        if (!lMap || destroyed) return;
+        try {
+          lMap.invalidateSize(false);
+          lMap.fitBounds(lRoute.getBounds(), { padding: [22, 22] });
+        } catch (_) {}
+      };
+      fit();
+      if (typeof requestAnimationFrame === "function") requestAnimationFrame(fit);
+    };
+
+    const initLeafletFallback = () => {
+      if (destroyed || lMap || !gmapLayer || routeEl.hidden) return;
+      if (!window.L) {
+        if (leafletLoading) return;
+        leafletLoading = true;
+        ensureLeaflet().then(ok => {
+          leafletLoading = false;
+          if (!destroyed && ok && !routeEl.hidden) {
+            if (typeof requestAnimationFrame === "function") requestAnimationFrame(initLeafletFallback);
+            else initLeafletFallback();
+          }
+        });
+        return;
+      }
+      disposeGmap();
+      gmapLayer.innerHTML = "";
+      const L = window.L;
+      const cfg = getStreetTileConfig(typeof getThemeFn === "function" ? getThemeFn() : "light");
+      lMap = L.map(gmapLayer, {
+        zoomControl: false,
+        attributionControl: true,
+        dragging: false,
+        touchZoom: false,
+        doubleClickZoom: false,
+        scrollWheelZoom: false,
+        boxZoom: false,
+        keyboard: false,
+      });
+      lTiles = L.tileLayer(cfg.url, { attribution: cfg.attr, maxZoom: cfg.maxZoom });
+      lTiles.once("load", () => {
+        if (destroyed) return;
+        mapReady = true;
+        gmapLayer.classList.add("is-ready");
+        if (tagEl) tagEl.textContent = "OpenStreetMap";
+      });
+      lTiles.addTo(lMap);
+      lHalo = L.polyline([], { color: "#0f172a", weight: 6, opacity: 0.35, lineCap: "round" }).addTo(lMap);
+      lRoute = L.polyline([], { color: pendingColor, weight: 4, opacity: 0.96, lineCap: "round" }).addTo(lMap);
+      lStart = L.circleMarker([0, 0], { radius: 6, fillColor: "#10b981", color: "#ffffff", weight: 2, fillOpacity: 1 }).addTo(lMap);
+      lEnd = L.circleMarker([0, 0], { radius: 6, fillColor: "#ef4444", color: "#ffffff", weight: 2, fillOpacity: 1 }).addTo(lMap);
+      if (pendingPts && pendingPts.length >= 2) applyRouteToMapOrLeaflet(pendingPts, pendingColor);
+    };
+
+    const revertToFallback = () => {
       if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
       mapReady = false;
       gmapLayer.classList.remove("is-ready");
       if (tagEl) tagEl.textContent = "GPX 路線預覽";
+      disposeGmap();
+      initLeafletFallback();
     };
-    _authFailureHooks.add(revertToSvgOnly);
+    _authFailureHooks.add(revertToFallback);
 
-    const applyRouteToMap = (pts, color) => {
+    const applyRouteToMapOrLeaflet = (pts, color) => {
+      if (lMap) { applyRouteToLeaflet(pts, color); return; }
       const gm = window.google && window.google.maps;
       const Bnd = BoundsCtor || gm?.LatLngBounds;
       if (!map || !gm || !Bnd || !pts || pts.length < 2) return;
@@ -260,7 +367,7 @@
         fit();
         if (typeof requestAnimationFrame === "function") requestAnimationFrame(fit);
       } catch (_) {
-        revertToSvgOnly();
+        revertToFallback();
       }
     };
 
@@ -268,7 +375,7 @@
       const gm = window.google && window.google.maps;
       const Poly = gmapsLibs?.Polyline || gm?.Polyline;
       const Bnd = gmapsLibs?.LatLngBounds || gm?.LatLngBounds;
-      if (destroyed || map || !gmapLayer || !gm || !gmapsLibs || !Poly || !Bnd || routeEl.hidden) return;
+      if (destroyed || map || lMap || !gmapLayer || !gm || !gmapsLibs || !Poly || !Bnd || routeEl.hidden) return;
       BoundsCtor = Bnd;
       try {
         const { Map: MapCtor, AdvancedMarkerElement, ColorScheme } = gmapsLibs;
@@ -290,7 +397,7 @@
         endMarker = new AdvancedMarkerElement({ position: { lat: 0, lng: 0 }, map, title: "終點", zIndex: 4, content: makeGoogleDotMarkerEl("#ef4444", 12, 2) });
 
         stallTimer = setTimeout(() => {
-          if (!mapReady && !destroyed) revertToSvgOnly();
+          if (!mapReady && !destroyed) revertToFallback();
         }, 4500);
         gm.event.addListenerOnce(map, "tilesloaded", () => {
           if (destroyed || _gmapsFailed) return;
@@ -299,10 +406,9 @@
           gmapLayer.classList.add("is-ready");
           if (tagEl) tagEl.textContent = "Google 街道地圖";
         });
-        if (pendingPts && pendingPts.length >= 2) applyRouteToMap(pendingPts, pendingColor);
+        if (pendingPts && pendingPts.length >= 2) applyRouteToMapOrLeaflet(pendingPts, pendingColor);
       } catch (_) {
-        revertToSvgOnly();
-        map = null;
+        revertToFallback();
       }
     };
 
@@ -319,33 +425,39 @@
       pendingColor = color || "#fc5200";
       svgLayer.innerHTML = renderRoutePreviewSvg(encoded, { color: pendingColor });
       if (!mapReady && tagEl) tagEl.textContent = "GPX 路線預覽";
-      if (map) {
-        applyRouteToMap(pts, pendingColor);
+      if (map || lMap) {
+        applyRouteToMapOrLeaflet(pts, pendingColor);
         return;
       }
-      if (apiKey && !isGoogleMapsFailed() && !gmapsLoading) {
-        gmapsLoading = true;
-        ensureGoogleMaps(apiKey).then(libs => {
-          gmapsLoading = false;
-          if (!destroyed && libs && !routeEl.hidden) {
-            if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => initSingleMap(libs));
-            else initSingleMap(libs);
-          }
-        }).catch(() => { gmapsLoading = false; });
+      if (apiKey && !isGoogleMapsFailed()) {
+        if (!gmapsLoading) {
+          gmapsLoading = true;
+          ensureGoogleMaps(apiKey).then(libs => {
+            gmapsLoading = false;
+            if (destroyed || routeEl.hidden) return;
+            if (libs) {
+              if (typeof requestAnimationFrame === "function") requestAnimationFrame(() => initSingleMap(libs));
+              else initSingleMap(libs);
+            } else {
+              initLeafletFallback();
+            }
+          }).catch(() => { gmapsLoading = false; if (!destroyed && !routeEl.hidden) initLeafletFallback(); });
+        }
+        return;
       }
+      initLeafletFallback();
     };
 
     const destroy = () => {
       destroyed = true;
-      _authFailureHooks.delete(revertToSvgOnly);
+      _authFailureHooks.delete(revertToFallback);
       if (stallTimer) { clearTimeout(stallTimer); stallTimer = null; }
-      const gm = window.google && window.google.maps;
-      if (startMarker) { startMarker.map = null; startMarker = null; }
-      if (endMarker) { endMarker.map = null; endMarker = null; }
-      if (haloLine) { haloLine.setMap(null); haloLine = null; }
-      if (routeLine) { routeLine.setMap(null); routeLine = null; }
-      if (map && gm?.event) { gm.event.clearInstanceListeners(map); }
-      map = null;
+      disposeGmap();
+      if (lMap) {
+        try { lMap.remove(); } catch (_) {}
+        lMap = null;
+      }
+      lHalo = lRoute = lStart = lEnd = lTiles = null;
     };
 
     return { update, destroy };
@@ -359,7 +471,9 @@
     bindFallbackSvgHover,
     createModalRouteMapController,
     ensureGoogleMaps,
-    isGoogleMapsFailed: () => _gmapsFailed,
+    ensureLeaflet,
+    getStreetTileConfig,
+    isGoogleMapsFailed,
     makeGoogleDotMarkerEl,
   };
 })();
