@@ -1518,6 +1518,12 @@ body[data-page="calendar"] .cal-cell {
   height: 15px;
   vertical-align: 0;
 }
+.settings-modal-dialog { width: min(440px, 100%); }
+.settings-form { display: flex; flex-direction: column; gap: 10px; }
+.settings-label { font-size: 0.84rem; font-weight: 700; color: var(--text-strong); }
+.settings-input { width: 100%; font-size: 16px; min-height: 40px; }
+.settings-hint { margin: 0; line-height: 1.45; }
+.settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 /* ---------------- 月曆網格日期格、運動標記與霓虹選取框 ---------------- */
 .cal-stage {
   position: relative;
@@ -2017,17 +2023,6 @@ body[data-page="calendar"] .cal-cell {
   background: rgba(16, 185, 129, 0.12); color: var(--green);
 }
 .body-import-status.is-error { background: rgba(225, 29, 72, 0.12); color: var(--rose); }
-.body-rec-list { margin-top: 10px; border-top: 1px solid var(--border); }
-.body-rec-row {
-  padding: 8px 2px; border-bottom: 1px solid var(--border);
-  display: flex; flex-direction: column; gap: 2px;
-}
-.body-rec-row:last-child { border-bottom: 0; }
-.body-rec-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
-.body-rec-dt { font-size: 0.80rem; font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
-.body-rec-wt { font-size: 0.88rem; font-weight: 800; color: var(--orange); font-variant-numeric: tabular-nums; }
-.body-rec-wt small { font-size: 0.73rem; font-weight: 600; color: var(--muted); margin-left: 4px; }
-.body-rec-sub { font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 /* ---------------- 資料表格、年份篩選與控制膠囊 ---------------- */
 .table-wrap { width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }

@@ -252,10 +252,11 @@
       };
       recWraps.forEach(w => {
         w._onSelect = idx => updateRecSyncBar(idx);
+        w._onClear = () => {
+          lastSyncIdx = -1;
+          recSyncBar.textContent = "點選或左右滑動任一圖表，所有指標將上下同步對齊同一天";
+        };
       });
-      if (typeof recWraps[0]._activateIdx === "function") {
-        recWraps[0]._activateIdx(g.days_30.length - 1);
-      }
     }
     if (vo2List.length) {
       const vo2Wrap = el.querySelector("#chart-vo2");
@@ -307,17 +308,10 @@
         };
       }
       const savedVo2Date = ssGet("gs_vo2_date");
-      const ptsEls = vo2Wrap ? [...vo2Wrap.querySelectorAll(".svg-pt")] : [];
-      const matchPtIdx = savedVo2Date ? ptsEls.findIndex(p => p.dataset.date === savedVo2Date) : -1;
-      const initPtIdx = matchPtIdx >= 0 ? matchPtIdx : Math.max(0, ptsEls.length - 1);
-      if (vo2Wrap && typeof vo2Wrap._activateIdx === "function" && ptsEls.length) {
-        vo2Wrap._activateIdx(initPtIdx);
-      } else {
-        const fallbackDate = (savedVo2Date && vo2List.some(v => v.date === savedVo2Date))
-          ? savedVo2Date
-          : vo2List[vo2List.length - 1].date;
-        renderVo2Match(fallbackDate);
-      }
+      const fallbackDate = (savedVo2Date && vo2List.some(v => v.date === savedVo2Date))
+        ? savedVo2Date
+        : vo2List[vo2List.length - 1].date;
+      renderVo2Match(fallbackDate);
     }
     bindSubtabs(el, [
       { id: "hl-sleep", label: "睡眠分析", icon: "moon" },

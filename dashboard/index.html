@@ -13,7 +13,7 @@
 <script>
 try{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(_){}
 </script>
-<link rel="stylesheet" href="assets/styles.css?v=d812c5c0">
+<link rel="stylesheet" href="assets/styles.css?v=09028c3a">
 </head>
 <body data-page="calendar">
 <div class="ambient-bg" aria-hidden="true"></div>
@@ -33,6 +33,7 @@ try{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.d
           <button class="nav-pill hdr-search-btn" id="hdr-search-btn" type="button" title="搜尋歷史活動" aria-label="搜尋歷史活動" aria-expanded="false"><img src="icons/search.svg" alt="" class="ico"></button>
           <button class="nav-pill nav-sync-btn" id="hdr-sync-btn" type="button"><img src="icons/refresh-cw.svg" alt="" class="ico"><span>同步</span></button>
           <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色主題" aria-label="切換主題"><img src="icons/moon.svg" alt="" class="ico"></button>
+          <button class="icon-btn" id="hdr-settings-btn" type="button" title="個人設定" aria-label="個人設定"><img src="icons/sliders.svg" alt="" class="ico"></button>
         </div>
       </div>
     </header>
@@ -75,12 +76,13 @@ try{var _p=document.body.dataset.page,_s=sessionStorage.getItem("gs_subtab_"+_p)
 </script>
 
 <script src="assets/data.js"></script>
-<script src="assets/js/core.js?v=d812c5c0"></script>
-<script src="assets/js/swipe.js?v=d812c5c0"></script>
-<script src="assets/js/sync.js?v=d812c5c0"></script>
-<script src="assets/js/starred-geo.js?v=d812c5c0"></script>
-<script src="assets/js/cal-modal.js?v=d812c5c0"></script>
-<script src="assets/js/page-calendar.js?v=d812c5c0"></script>
-<script src="assets/app.js?v=d812c5c0"></script>
+<script src="assets/js/core.js?v=09028c3a"></script>
+<script src="assets/js/swipe.js?v=09028c3a"></script>
+<script src="assets/js/sync.js?v=09028c3a"></script>
+<script src="assets/js/settings-modal.js?v=09028c3a"></script>
+<script src="assets/js/starred-geo.js?v=09028c3a"></script>
+<script src="assets/js/cal-modal.js?v=09028c3a"></script>
+<script src="assets/js/page-calendar.js?v=09028c3a"></script>
+<script src="assets/app.js?v=09028c3a"></script>
 </body>
 </html>

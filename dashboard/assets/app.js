@@ -11,7 +11,7 @@
       title: "訓練日曆",
       subtitle: "Garmin 健康指標與 Strava 運動紀錄整合於同一張日曆",
       rootId: "page-calendar",
-      scripts: ["assets/js/core.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/starred-geo.js", "assets/js/cal-modal.js", "assets/js/page-calendar.js"],
+      scripts: ["assets/js/core.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/settings-modal.js", "assets/js/starred-geo.js", "assets/js/cal-modal.js", "assets/js/page-calendar.js"],
     },
     sport: {
       href: "sport.html",
@@ -23,6 +23,7 @@
         "assets/js/charts.js",
         "assets/js/swipe.js",
         "assets/js/sync.js",
+        "assets/js/settings-modal.js",
         "assets/js/starred-prefs.js",
         "assets/js/starred-geo.js",
         "assets/js/starred-elev.js",
@@ -40,14 +41,14 @@
       title: "健康趨勢",
       subtitle: "掌握睡眠品質、恢復壓力指標、EPOC 負荷與身體組成",
       rootId: "page-health",
-      scripts: ["assets/js/core.js", "assets/js/charts.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/health-body.js", "assets/js/page-health.js"],
+      scripts: ["assets/js/core.js", "assets/js/charts.js", "assets/js/swipe.js", "assets/js/sync.js", "assets/js/settings-modal.js", "assets/js/health-body.js", "assets/js/page-health.js"],
     },
     sync: {
       href: "sync.html",
       title: "資料完整度",
       subtitle: "檢視 Garmin 與 Strava 本機快取覆蓋狀態並執行智慧同步",
       rootId: "page-sync",
-      scripts: ["assets/js/core.js", "assets/js/sync.js"],
+      scripts: ["assets/js/core.js", "assets/js/sync.js", "assets/js/settings-modal.js"],
     },
   };
 
@@ -171,6 +172,7 @@
     core.syncHeaderSearchBtn?.();
     GS.calModal?.close?.();
     GS.starredDetailModal?.close?.();
+    GS.settingsModal?.close?.();
     document.body?.classList?.remove("mgr-open");
     document.querySelectorAll?.("body > #starred-mgr-panel").forEach(n => n.remove?.());
 
@@ -402,6 +404,9 @@
     document.getElementById("hdr-sync-btn")?.addEventListener("click", () => {
       core.saveScrollNow(activePageKey);
       GS.sync?.triggerHeaderSync?.(activePageKey);
+    });
+    document.getElementById("hdr-settings-btn")?.addEventListener("click", () => {
+      GS.settingsModal?.open?.();
     });
 
     const renderPage = GS.pages && GS.pages[activePageKey];

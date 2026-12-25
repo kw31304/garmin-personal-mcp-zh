@@ -78,33 +78,6 @@
     return sliced.length >= 2 ? sliced : rows;
   }
 
-  function renderOmronRecordsRows(records, showAll) {
-    if (!records.length) return "";
-    const desc = [...records].reverse();
-    const shown = showAll ? desc : desc.slice(0, 8);
-    const rowsHtml = shown.map(r => {
-      const subParts = [
-        r.body_fat_pct != null ? `體脂 ${r.body_fat_pct}%${r.body_fat_kg != null ? `(${r.body_fat_kg}kg)` : ""}` : null,
-        r.skeletal_muscle_pct != null ? `骨骼肌 ${r.skeletal_muscle_pct}%${r.skeletal_muscle_kg != null ? `(${r.skeletal_muscle_kg}kg)` : ""}` : null,
-        r.visceral_fat != null ? `內臟 ${r.visceral_fat}` : null,
-        r.bmr_kcal != null ? `BMR ${r.bmr_kcal}` : null,
-        r.body_age != null ? `${r.body_age}歲` : null,
-      ].filter(Boolean).join(" · ");
-      return `
-        <div class="body-rec-row">
-          <div class="body-rec-top">
-            <span class="body-rec-dt">${esc(r.measured_at)}</span>
-            <strong class="body-rec-wt">${r.weight_kg} kg${r.bmi != null ? ` <small>BMI ${r.bmi}</small>` : ""}</strong>
-          </div>
-          ${subParts ? `<div class="body-rec-sub">${esc(subParts)}</div>` : ""}
-        </div>`;
-    }).join("");
-    const toggleBtn = desc.length > 8
-      ? `<div class="seg-att-more-wrap"><button type="button" class="btn btn-sm" id="hl-omron-more-btn">${showAll ? "收合至最近 8 筆" : `展開全部 ${desc.length} 筆量測紀錄`}</button></div>`
-      : "";
-    return `<div class="body-rec-list">${rowsHtml}</div>${toggleBtn}`;
-  }
-
   function renderBodySubpanelHtml(g, { vo2List, vo2ChartHtml, vo2SubMeta }) {
     const src = getBodySource(g);
     const latest = src.latest;
@@ -118,6 +91,13 @@
 
     const curMetric = METRIC_SPECS[ssGet("gs_omron_metric")] ? ssGet("gs_omron_metric") : "weight";
     const curRange = ["3m", "1y", "all"].includes(ssGet("gs_omron_range")) ? ssGet("gs_omron_range") : "1y";
+    const targetKg = GS.settingsModal?.getTargetWeightKg?.() ?? (g.body_comp?.target_weight_kg ?? null);
+    const targetFoot = (latest && targetKg)
+      ? (() => {
+          const d = Number((latest.weight_kg - targetKg).toFixed(1));
+          return ` · 目標 ${targetKg} kg（${d <= 0 ? "已達標 ✓" : `差 ${d} kg`}）`;
+        })()
+      : "";
     const metricTabs = Object.entries(METRIC_SPECS)
       .filter(([k]) => src.isOmron || k === "weight")
       .map(([k, sp]) => `<button type="button" class="btn btn-sm seg-list-sortpill${curMetric === k ? " active" : ""}" data-om-metric="${k}">${sp.label}</button>`)
@@ -136,7 +116,7 @@
             <div class="kpi-label">體重與體脂（最新）</div>
           </div>
           <div class="kpi-val">${latest ? fmtVal(latest.weight_kg, "kg") : fmtVal(null)}</div>
-          <div class="kpi-foot">${latest ? `${wtDiffBadge} ${esc(latest.date)} · BMI ${latest.bmi ?? "—"} · 體脂 ${latest.body_fat_pct ?? "—"}%` : "尚無資料"}</div>
+          <div class="kpi-foot">${latest ? `${wtDiffBadge} ${esc(latest.date)} · BMI ${latest.bmi ?? "—"} · 體脂 ${latest.body_fat_pct ?? "—"}%${esc(targetFoot)}` : "尚無資料"}</div>
         </div>
         <div class="card">
           <div class="kpi-head">
@@ -178,7 +158,6 @@
           </div>
           <div class="chart-series-legend" id="hl-omron-legend" style="margin-bottom:4px"></div>
           <div id="hl-omron-chart-box"></div>
-          <div id="hl-omron-rec-wrap"></div>
         ` : `<div class="empty-note">尚未匯入歐姆龍體組成報表，請前往「資料完整度」分頁統一匯入 CSV。</div>`}
       </div>
 
@@ -211,12 +190,10 @@
     let curMetric = METRIC_SPECS[ssGet("gs_omron_metric")] ? ssGet("gs_omron_metric") : "weight";
     if (!src.isOmron) curMetric = "weight";
     let curRange = ["3m", "1y", "all"].includes(ssGet("gs_omron_range")) ? ssGet("gs_omron_range") : "1y";
-    let showAllRows = false;
 
-    const renderOmronChartAndRows = () => {
+    const renderOmronChart = () => {
       const chartBox = el.querySelector("#hl-omron-chart-box");
       const legendEl = el.querySelector("#hl-omron-legend");
-      const recWrap = el.querySelector("#hl-omron-rec-wrap");
       if (!chartBox) return;
       const spec = METRIC_SPECS[curMetric] || METRIC_SPECS.weight;
       if (legendEl) {
@@ -226,20 +203,18 @@
       }
       const filtered = filterByRange(src.daily.length ? src.daily : src.records, curRange)
         .map(r => ({ ...r, label: r.date.slice(2, 7) }));
+      const targetKg = GS.settingsModal?.getTargetWeightKg?.() ?? (g.body_comp?.target_weight_kg ?? null);
+      const targetLine = (curMetric === "weight" && targetKg)
+        ? { value: targetKg, label: `目標 ${targetKg} kg`, color: "#10b981" }
+        : null;
       chartBox.innerHTML = renderLineChart("chart-omron-body", filtered, spec.series, spec.unit, {
         height: 220,
         padL: 42,
         padR: 12,
+        targetLine,
         tipFormatter: spec.fmtTip,
       });
       bindChartTips(chartBox);
-      if (recWrap) {
-        recWrap.innerHTML = renderOmronRecordsRows(src.records, showAllRows);
-        recWrap.querySelector("#hl-omron-more-btn")?.addEventListener("click", () => {
-          showAllRows = !showAllRows;
-          renderOmronChartAndRows();
-        });
-      }
     };
 
     if (src.records.length) {
@@ -248,7 +223,7 @@
           curMetric = btn.dataset.omMetric;
           ssSet("gs_omron_metric", curMetric);
           el.querySelectorAll("[data-om-metric]").forEach(b => b.classList.toggle("active", b.dataset.omMetric === curMetric));
-          renderOmronChartAndRows();
+          renderOmronChart();
         });
       });
       el.querySelectorAll("[data-om-range]").forEach(btn => {
@@ -256,10 +231,10 @@
           curRange = btn.dataset.omRange;
           ssSet("gs_omron_range", curRange);
           el.querySelectorAll("[data-om-range]").forEach(b => b.classList.toggle("active", b.dataset.omRange === curRange));
-          renderOmronChartAndRows();
+          renderOmronChart();
         });
       });
-      renderOmronChartAndRows();
+      renderOmronChart();
     }
   }
 

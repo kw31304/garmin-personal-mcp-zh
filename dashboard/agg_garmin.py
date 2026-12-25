@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from garmin_personal_mcp.config import read_json
-from omron_body import load_omron_records, summarize_omron_daily
+from omron_body import load_body_settings, load_omron_records, summarize_omron_daily
 
 
 def _load_garmin_chunks(raw_dir: Path, subdir: str) -> list[Any]:
@@ -269,12 +269,14 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
         weight_by_date[d] = merged_w
     weight_list = [weight_by_date[d] for d in sorted(weight_by_date)]
     omron_models = sorted({str(r["model"]) for r in omron_records if r.get("model")})
+    body_settings = load_body_settings(data_dir)
     body_comp = {
         "source": "omron" if omron_records else ("garmin" if weight_list else None),
         "count": len(omron_records),
         "daily_count": len(omron_daily),
         "range": f"{omron_records[0]['date']} ~ {omron_records[-1]['date']}" if omron_records else None,
         "models": omron_models,
+        "target_weight_kg": body_settings.get("target_weight_kg"),
         "latest": omron_records[-1] if omron_records else (weight_list[-1] if weight_list else None),
         "records": omron_records,
         "daily": omron_daily,

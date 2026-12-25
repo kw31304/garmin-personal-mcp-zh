@@ -123,9 +123,50 @@ def load_omron_records(data_dir: Path) -> list[dict[str, Any]]:
     return out
 
 
+def load_body_settings(data_dir: Path) -> dict[str, Any]:
+    """Load persisted body composition settings from `omron_body.json`."""
+    doc = read_json(omron_body_path(data_dir), {}) or {}
+    raw = doc.get("settings") if isinstance(doc, dict) else {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, Any] = {}
+    tw = _opt_float(raw.get("target_weight_kg"), 1)
+    if tw is not None and 20.0 <= tw <= 250.0:
+        out["target_weight_kg"] = tw
+    return out
+
+
+def save_target_weight(data_dir: Path, target_weight_kg: float | None) -> float | None:
+    """Persist or clear target weight (kg) inside `omron_body.json` while keeping records."""
+    path = omron_body_path(data_dir)
+    doc = read_json(path, {}) or {}
+    if not isinstance(doc, dict):
+        doc = {}
+    settings = dict(doc.get("settings")) if isinstance(doc.get("settings"), dict) else {}
+    cleaned: float | None = None
+    if target_weight_kg is not None and str(target_weight_kg).strip() != "":
+        val = _opt_float(target_weight_kg, 1)
+        if val is not None and 20.0 <= val <= 250.0:
+            cleaned = val
+    if cleaned is not None:
+        settings["target_weight_kg"] = cleaned
+    else:
+        settings.pop("target_weight_kg", None)
+    records = load_omron_records(data_dir)
+    next_doc = {
+        "version": OMRON_VERSION,
+        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "settings": settings,
+        "records": records,
+    }
+    write_json(path, next_doc)
+    return cleaned
+
+
 def merge_omron_records(data_dir: Path, incoming: list[dict[str, Any]]) -> dict[str, Any]:
     """Merge new parsed OMRON rows into `omron_body.json`, deduplicating by `measured_at`."""
     existing = load_omron_records(data_dir)
+    settings = load_body_settings(data_dir)
     merged: dict[str, dict[str, Any]] = {str(r["measured_at"]): dict(r) for r in existing}
     added = 0
     updated = 0
@@ -144,6 +185,7 @@ def merge_omron_records(data_dir: Path, incoming: list[dict[str, Any]]) -> dict[
     doc = {
         "version": OMRON_VERSION,
         "updated_at": datetime.now(timezone.utc).isoformat(),
+        "settings": settings,
         "records": records,
     }
     write_json(omron_body_path(data_dir), doc)

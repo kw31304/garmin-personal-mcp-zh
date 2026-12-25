@@ -51,7 +51,7 @@ from cloud_sync import (
 from completeness import compare_with_remote, compute_completeness
 from garmin_personal_mcp.config import load_dotenv
 from generate_dashboard import build_dashboard_payload
-from omron_body import merge_omron_records, parse_omron_csv
+from omron_body import merge_omron_records, parse_omron_csv, save_target_weight
 from starred_prefs import save_starred_prefs
 
 load_dotenv()
@@ -253,6 +253,29 @@ async def api_import_omron(request: Request):
         "total": merged["total"],
         "payload": payload,
         "message": f"歐姆龍體組成匯入完成：新增 {merged['added']} 筆、更新 {merged['updated']} 筆（總計 {merged['total']} 筆）。",
+    })
+
+
+@app.post("/api/body/target-weight")
+async def api_body_target_weight(request: Request):
+    if denied := auth_guard(request, is_html=False):
+        return denied
+    body = await request.json()
+    raw_tw = body.get("target_weight_kg") if isinstance(body, dict) else None
+    data_dir = cloud_data_dir(blob_configured)
+    store = get_store()
+    with _SYNC_LOCK:
+        if blob_configured():
+            store.hydrate_data_dir(data_dir)
+        saved = save_target_weight(data_dir, raw_tw)
+        payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+        meta = read_cloud_meta(store, blob_configured)
+        persist_all(data_dir, store, payload, meta, blob_configured)
+    return JSONResponse({
+        "ok": True,
+        "target_weight_kg": saved,
+        "payload": payload,
+        "message": f"已設定目標體重 {saved} kg。" if saved is not None else "已清除目標體重設定。",
     })
 
 

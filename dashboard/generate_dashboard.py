@@ -79,6 +79,7 @@ try{{var t=localStorage.getItem("gs_theme");if(t==="light"||t==="dark")document.
           <button class="nav-pill hdr-search-btn" id="hdr-search-btn" type="button" title="搜尋歷史活動" aria-label="搜尋歷史活動" aria-expanded="false"><img src="icons/search.svg" alt="" class="ico"></button>
           <button class="nav-pill nav-sync-btn" id="hdr-sync-btn" type="button"><img src="icons/refresh-cw.svg" alt="" class="ico"><span>同步</span></button>
           <button class="icon-btn" id="theme-toggle" type="button" title="切換深色／淺色主題" aria-label="切換主題"><img src="icons/moon.svg" alt="" class="ico"></button>
+          <button class="icon-btn" id="hdr-settings-btn" type="button" title="個人設定" aria-label="個人設定"><img src="icons/sliders.svg" alt="" class="ico"></button>
         </div>
       </div>
     </header>
@@ -131,6 +132,7 @@ PAGE_SCRIPTS: dict[str, list[str]] = {
         "assets/js/core.js",
         "assets/js/swipe.js",
         "assets/js/sync.js",
+        "assets/js/settings-modal.js",
         "assets/js/starred-geo.js",
         "assets/js/cal-modal.js",
         "assets/js/page-calendar.js",
@@ -140,6 +142,7 @@ PAGE_SCRIPTS: dict[str, list[str]] = {
         "assets/js/charts.js",
         "assets/js/swipe.js",
         "assets/js/sync.js",
+        "assets/js/settings-modal.js",
         "assets/js/starred-prefs.js",
         "assets/js/starred-geo.js",
         "assets/js/starred-elev.js",
@@ -156,12 +159,14 @@ PAGE_SCRIPTS: dict[str, list[str]] = {
         "assets/js/charts.js",
         "assets/js/swipe.js",
         "assets/js/sync.js",
+        "assets/js/settings-modal.js",
         "assets/js/health-body.js",
         "assets/js/page-health.js",
     ],
     "sync": [
         "assets/js/core.js",
         "assets/js/sync.js",
+        "assets/js/settings-modal.js",
     ],
 }
 

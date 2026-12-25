@@ -3,6 +3,39 @@
   const GS = (window.GS = window.GS || {});
   const { esc } = GS.core;
 
+  function fmtAvgVal(avg, unit) {
+    if (avg === null || avg === undefined || Number.isNaN(avg)) return "—";
+    if (unit === "步" || unit === "kcal" || unit === "EPOC" || unit === "m/h") {
+      return Math.round(avg).toLocaleString();
+    }
+    if (unit === "小時" || unit === "分") return avg.toFixed(2);
+    return avg.toFixed(1);
+  }
+
+  function buildSeriesAvgText(items, seriesList, unit, opts) {
+    if (opts && typeof opts.avgFormatter === "function") {
+      return opts.avgFormatter(items, seriesList);
+    }
+    const parts = [];
+    let maxN = 0;
+    (seriesList || []).forEach(s => {
+      const vals = (items || [])
+        .map(d => d[s.key])
+        .filter(v => v !== null && v !== undefined && v !== "" && !Number.isNaN(Number(v)))
+        .map(Number);
+      if (!vals.length) return;
+      if (vals.length > maxN) maxN = vals.length;
+      const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+      const uStr = unit ? ` ${unit}` : "";
+      parts.push(`${seriesList.length > 1 ? `${s.label} ` : ""}${fmtAvgVal(avg, unit)}${uStr}`);
+    });
+    if (!parts.length) return "點選或左右拖曳圖表查看數值";
+    const head = seriesList.length === 1 && seriesList[0].label
+      ? `平均 ${seriesList[0].label}：`
+      : "平均：";
+    return `${head}${parts.join(" ｜ ")}（共 ${maxN} 筆）`;
+  }
+
   function buildSmoothPath(pts) {
     if (!pts.length) return "";
     if (pts.length === 1) return `M ${pts[0][0].toFixed(1)} ${pts[0][1].toFixed(1)}`;
@@ -59,13 +92,15 @@
              `</g>`;
     }).join("");
 
-    return `<div class="chart-wrap" id="${containerId}"${syncAttr}>
+    const defaultTip = buildSeriesAvgText(items, [{ key: valueKey, label: "" }], unit, opts);
+
+    return `<div class="chart-wrap" id="${containerId}"${syncAttr} data-default-tip="${esc(defaultTip)}">
       <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="bar" data-slot-center="1" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
         ${gridLines}
         <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
         ${bars}
       </svg>
-      <div class="chart-tip">點選或左右拖曳圖表查看數值</div>
+      <div class="chart-tip">${esc(defaultTip)}</div>
     </div>`;
   }
 
@@ -171,7 +206,9 @@
         })()
       : "";
 
-    return `<div class="chart-wrap" id="${containerId}"${syncAttr}>
+    const defaultTip = buildSeriesAvgText(items, seriesList, unit, opts);
+
+    return `<div class="chart-wrap" id="${containerId}"${syncAttr} data-default-tip="${esc(defaultTip)}">
       <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="line" data-slot-center="${slotCenter ? "1" : "0"}" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
         <defs>${gradDefs}</defs>
         ${gridLines}
@@ -180,7 +217,7 @@
         ${paths}
         ${hitTargets}
       </svg>
-      <div class="chart-tip">點選或左右拖曳圖表查看數值</div>
+      <div class="chart-tip">${esc(defaultTip)}</div>
     </div>`;
   }
 
@@ -271,6 +308,22 @@
         };
         wrap._activateIdx = activateIdx;
 
+        const resetTip = clearOpts => {
+          svg.classList.remove("has-active");
+          pts.forEach(p => p.classList.remove("active"));
+          if (guide) guide.setAttribute("visibility", "hidden");
+          tipEl.textContent = wrap.dataset.defaultTip || "點選或左右拖曳圖表查看數值";
+          if (typeof wrap._onClear === "function") wrap._onClear();
+          if (!clearOpts?.fromSync && syncGroupName && syncGroups.has(syncGroupName)) {
+            syncGroups.get(syncGroupName).forEach(peer => {
+              if (peer !== wrap && typeof peer._resetTip === "function") {
+                peer._resetTip({ fromSync: true });
+              }
+            });
+          }
+        };
+        wrap._resetTip = resetTip;
+
         const idxFromClientX = clientX => {
           if (!svg.getBoundingClientRect || !count) return 0;
           const rect = svg.getBoundingClientRect();
@@ -302,7 +355,11 @@
         const stopMouse = () => { mouseDown = false; };
         svg.addEventListener("pointerup", stopMouse);
         svg.addEventListener("pointercancel", stopMouse);
-        svg.addEventListener("pointerleave", stopMouse);
+        svg.addEventListener("pointerleave", e => {
+          stopMouse();
+          if (e.pointerType !== "touch") resetTip();
+        });
+        tipEl.addEventListener("click", () => resetTip());
 
         let touchStartX = 0, touchStartY = 0, touchScrubbing = false;
         svg.addEventListener("touchstart", e => {

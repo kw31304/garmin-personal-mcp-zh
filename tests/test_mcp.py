@@ -1223,6 +1223,17 @@ class VercelCloudTests(unittest.TestCase):
                 self.assertIn("archive", saved_flags)
                 self.assertIn("payload", saved_flags)
 
+                r2 = client.post("/api/body/target-weight", json={"target_weight_kg": 68.5})
+                self.assertEqual(r2.status_code, 200)
+                b2 = r2.json()
+                self.assertEqual(b2["target_weight_kg"], 68.5)
+                self.assertEqual(b2["payload"]["garmin"]["body_comp"]["target_weight_kg"], 68.5)
+
+                # Re-importing CSV preserves previously saved target weight setting
+                r3 = client.post("/api/body/import-omron", json={"csv_text": sample_csv})
+                self.assertEqual(r3.status_code, 200)
+                self.assertEqual(r3.json()["payload"]["garmin"]["body_comp"]["target_weight_kg"], 68.5)
+
 
 if __name__ == "__main__":
     unittest.main()

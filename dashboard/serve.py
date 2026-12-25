@@ -35,7 +35,7 @@ from generate_dashboard import (
     generate_dashboard_bundle,
 )
 from qr_terminal import render_qr_terminal
-from omron_body import merge_omron_records, parse_omron_csv
+from omron_body import merge_omron_records, parse_omron_csv, save_target_weight
 from starred_prefs import load_starred_prefs, save_starred_prefs
 
 _SYNC_LOCK = threading.Lock()
@@ -271,6 +271,18 @@ def make_handler(
                             "total": merged["total"],
                             "payload": payload,
                             "message": f"歐姆龍體組成匯入完成：新增 {merged['added']} 筆、更新 {merged['updated']} 筆（總計 {merged['total']} 筆）。",
+                        })
+                        return
+
+                    if path == "/api/body/target-weight":
+                        raw_tw = body.get("target_weight_kg") if isinstance(body, dict) else None
+                        saved = save_target_weight(data_dir, raw_tw)
+                        payload = _rebuild_bundle()
+                        self._send_json(200, {
+                            "ok": True,
+                            "target_weight_kg": saved,
+                            "payload": payload,
+                            "message": f"已設定目標體重 {saved} kg。" if saved is not None else "已清除目標體重設定。",
                         })
                         return
 
