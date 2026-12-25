@@ -7,6 +7,8 @@
   let CLOUD_MODE = false;
   let SYNC_BUSY = false;
   let SYNC_LOG = "";
+  let OMRON_STATUS = "";
+  let OMRON_IS_ERR = false;
   let AUTO_SYNC = null;
   let _POLL_TIMER = null;
 
@@ -194,6 +196,13 @@
            </div>`).join("")
       : `<div class="kpi-foot" style="color:var(--green)">所有已同步活動皆已有 detail.json</div>`;
 
+    const bc = (DATA.garmin && DATA.garmin.body_comp) || {};
+    const bcOmron = bc.source === "omron" && (bc.count || 0) > 0;
+    const bcLatest = bc.latest || null;
+    const bcMeta = bcOmron
+      ? `區間 ${bc.range || "—"} · 型號 ${(bc.models || []).join(", ") || "HBF"} · 最新 ${bcLatest ? `${bcLatest.measured_at}（${bcLatest.weight_kg} kg${bcLatest.body_fat_pct != null ? ` / 體脂 ${bcLatest.body_fat_pct}%` : ""}）` : "—"}`
+      : "支援歐姆龍 App 匯出之 CSV 報表，匯入後依測量時間自動去重合併並同步雲端。";
+
     const logLines = (as.active || (as.logs && as.logs.length)) ? as.logs.slice(-4).join("\n") : "";
     const combinedLog = [SYNC_LOG, logLines].filter(Boolean).join("\n");
 
@@ -269,10 +278,75 @@
           </div>
         </details>
       </div>
+
+      <div class="card" id="sync-omron-card" style="margin-top:16px">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+              <strong style="font-size:0.94rem">歐姆龍體組成匯入</strong>
+              <span class="badge ${bcOmron ? "badge-green" : "badge-amber"}">${bcOmron ? `已匯入 ${bc.count} 筆` : "尚未匯入"}</span>
+            </div>
+            <div class="kpi-foot">${esc(bcMeta)}</div>
+          </div>
+          <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+            ${bcOmron ? `<button type="button" class="btn btn-sm" id="btn-sync-view-body">檢視身體組成</button>` : ""}
+            <input type="file" id="sync-omron-file" accept=".csv,text/csv" hidden />
+            <button type="button" class="btn btn-sm btn-indigo" id="btn-sync-omron-import" ${disabledAttr}>匯入歐姆龍 CSV</button>
+          </div>
+        </div>
+        ${OMRON_STATUS ? `<div class="body-import-status${OMRON_IS_ERR ? " is-error" : ""}" id="sync-omron-status">${esc(OMRON_STATUS)}</div>` : ""}
+      </div>
     `;
 
     el.querySelector("#btn-smart-sync")?.addEventListener("click", () => runSyncApi("/api/sync/smart", {}, "同步"));
     el.querySelector("#btn-auto-stop")?.addEventListener("click", () => runSyncApi("/api/auto_sync/stop", {}, "暫停"));
+    el.querySelector("#btn-sync-view-body")?.addEventListener("click", () => {
+      try { sessionStorage.setItem("gs_subtab_health", "hl-body"); } catch (_) {}
+      if (typeof GS.navigate === "function") GS.navigate("health.html", "health");
+      else location.href = "health.html";
+    });
+    const omFile = el.querySelector("#sync-omron-file");
+    el.querySelector("#btn-sync-omron-import")?.addEventListener("click", () => omFile?.click());
+    omFile?.addEventListener("change", async () => {
+      const f = omFile.files && omFile.files[0];
+      omFile.value = "";
+      if (!f) return;
+      if (!SERVER_LIVE) {
+        OMRON_IS_ERR = true;
+        OMRON_STATUS = "目前為靜態檢視模式；請啟動本機伺服器或於 Vercel 網頁開啟後再匯入 CSV。";
+        renderSyncPage();
+        return;
+      }
+      OMRON_IS_ERR = false;
+      OMRON_STATUS = "正在匯入並合併歐姆龍體組成紀錄...";
+      setSyncBusy(true);
+      try {
+        const csvText = await f.text();
+        const resp = await fetch("/api/body/import-omron", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ csv_text: csvText }),
+        });
+        const res = await resp.json().catch(() => ({}));
+        if (!resp.ok || res.ok === false) {
+          OMRON_IS_ERR = true;
+          OMRON_STATUS = `匯入失敗：${res.error || resp.statusText}`;
+          setSyncBusy(false);
+          return;
+        }
+        if (res.payload && typeof res.payload === "object") {
+          Object.assign(DATA, res.payload);
+          renderMeta();
+        }
+        OMRON_IS_ERR = false;
+        OMRON_STATUS = res.message || "歐姆龍體組成匯入完成！";
+        setSyncBusy(false);
+      } catch (err) {
+        OMRON_IS_ERR = true;
+        OMRON_STATUS = `匯入發生錯誤：${err && err.message ? err.message : "連線失敗"}`;
+        setSyncBusy(false);
+      }
+    });
     el.querySelector("#btn-cloud-logout")?.addEventListener("click", async () => {
       try { await fetch("/api/logout", { method: "POST" }); } catch (_) {}
       location.href = "/login";

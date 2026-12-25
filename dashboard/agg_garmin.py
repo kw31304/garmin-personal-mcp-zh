@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from garmin_personal_mcp.config import read_json
+from omron_body import load_omron_records, summarize_omron_daily
 
 
 def _load_garmin_chunks(raw_dir: Path, subdir: str) -> list[Any]:
@@ -238,8 +239,46 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
                     "kg": round(lw["weight"] / 1000, 1),
                     "bmi": round(lw["bmi"], 1) if lw.get("bmi") else None,
                     "body_fat_pct": round(lw["bodyFat"], 1) if lw.get("bodyFat") else None,
+                    "source": "garmin",
                 }
+    omron_records = load_omron_records(data_dir)
+    omron_daily = summarize_omron_daily(omron_records)
+    for rec in omron_daily:
+        d = rec["date"]
+        cur = weight_by_date.get(d) or {"date": d}
+        merged_w = {
+            **cur,
+            "date": d,
+            "kg": round(float(rec["weight_kg"]), 1),
+            "bmi": rec.get("bmi", cur.get("bmi")),
+            "body_fat_pct": rec.get("body_fat_pct", cur.get("body_fat_pct")),
+            "source": "omron",
+        }
+        for src_k, dst_k in (
+            ("body_fat_kg", "body_fat_kg"),
+            ("visceral_fat", "visceral_fat"),
+            ("bmr_kcal", "bmr_kcal"),
+            ("skeletal_muscle_pct", "skeletal_muscle_pct"),
+            ("skeletal_muscle_kg", "skeletal_muscle_kg"),
+            ("body_age", "body_age"),
+            ("measured_at", "measured_at"),
+            ("model", "model"),
+        ):
+            if rec.get(src_k) is not None:
+                merged_w[dst_k] = rec[src_k]
+        weight_by_date[d] = merged_w
     weight_list = [weight_by_date[d] for d in sorted(weight_by_date)]
+    omron_models = sorted({str(r["model"]) for r in omron_records if r.get("model")})
+    body_comp = {
+        "source": "omron" if omron_records else ("garmin" if weight_list else None),
+        "count": len(omron_records),
+        "daily_count": len(omron_daily),
+        "range": f"{omron_records[0]['date']} ~ {omron_records[-1]['date']}" if omron_records else None,
+        "models": omron_models,
+        "latest": omron_records[-1] if omron_records else (weight_list[-1] if weight_list else None),
+        "records": omron_records,
+        "daily": omron_daily,
+    }
 
     vo2_entries: dict[tuple[str, str], dict[str, Any]] = {}
     for chunk in _load_garmin_chunks(raw_dir, "vo2_max"):
@@ -320,6 +359,16 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
             entry["wt"] = wt["kg"]
             if wt.get("body_fat_pct") is not None:
                 entry["fat"] = wt["body_fat_pct"]
+            for src_k, cal_k in (
+                ("bmi", "bmi"),
+                ("visceral_fat", "vfat"),
+                ("bmr_kcal", "bmr"),
+                ("skeletal_muscle_pct", "mus_p"),
+                ("skeletal_muscle_kg", "mus_k"),
+                ("body_age", "bage"),
+            ):
+                if wt.get(src_k) is not None:
+                    entry[cal_k] = wt[src_k]
         if d in vo2_by_date:
             entry["vo2"] = vo2_by_date[d]
         if d in hydration_by_date:
@@ -368,6 +417,7 @@ def aggregate_garmin(data_dir: Path, today: date) -> dict[str, Any]:
         },
         "days_30": days_30,
         "weight": weight_list,
+        "body_comp": body_comp,
         "vo2_max": vo2_list,
         "fitness_age": fitness_age,
         "epoc_summary": epoc_summary,

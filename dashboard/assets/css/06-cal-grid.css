@@ -138,6 +138,14 @@
 }
 .cal-day-head { display: flex; justify-content: space-between; align-items: center; gap: 4px; }
 .cal-day-num { font-size: 0.80rem; font-weight: 700; color: var(--text); }
+.cal-wt-badge {
+  font-size: 0.64rem; font-weight: 700; padding: 1px 5px; border-radius: 6px;
+  color: #db2777; background: rgba(236, 72, 153, 0.11);
+  white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+[data-theme="dark"] .cal-wt-badge {
+  color: #f472b6; background: rgba(244, 114, 182, 0.16);
+}
 .cal-w-pill {
   font-size: 0.68rem;
   font-weight: 700;

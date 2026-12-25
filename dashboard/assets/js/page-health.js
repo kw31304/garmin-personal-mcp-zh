@@ -18,10 +18,7 @@
     const sleepDiff = (thisM.stats && prevM.stats) ? (thisM.stats.avg_hours - prevM.stats.avg_hours).toFixed(2) : null;
     const stageTotal = sl30 ? (sl30.deep_h + sl30.rem_h + sl30.light_h) : 0;
     const pct = x => stageTotal > 0 ? (x / stageTotal * 100).toFixed(1) : "0";
-    const weightLatest = g.weight.length ? g.weight[g.weight.length - 1] : null;
     const vo2List = Array.isArray(g.vo2_max) ? g.vo2_max : [];
-    const vo2Latest = vo2List.length ? vo2List[vo2List.length - 1] : null;
-    const fa = g.fitness_age;
 
     const vo2Sports = [...new Set(vo2List.map(v => v.sport).filter(Boolean))];
     const vo2Palette = ["#00b4d8", "#10b981", "#f59e0b", "#818cf8"];
@@ -229,57 +226,11 @@
       </div>
 
       <div id="sub-hl-body" class="subpanel">
-        <div class="grid-3">
-          <div class="card">
-            <div class="kpi-head">
-              <span class="kpi-ico-chip tint-indigo">⚖</span>
-              <div class="kpi-label">體重與體脂（最新）</div>
-            </div>
-            <div class="kpi-val">${weightLatest ? fmtVal(weightLatest.kg, "kg") : fmtVal(null)}</div>
-            <div class="kpi-foot">${weightLatest ? `${esc(weightLatest.date)} · BMI ${weightLatest.bmi ?? "—"} · 體脂 ${weightLatest.body_fat_pct ?? "—"}%` : "尚無資料"}</div>
-          </div>
-          <div class="card card-accent">
-            <div class="kpi-head">
-              <span class="kpi-ico-chip">${ico("heart-pulse")}</span>
-              <div class="kpi-label">VO2 Max 最大攝氧量</div>
-            </div>
-            <div class="kpi-val">${vo2Latest ? fmtVal(vo2Latest.value, "") : fmtVal(null)}</div>
-            <div class="kpi-foot">${vo2Latest ? `${esc(vo2Latest.date)} · ${esc(vo2Latest.sport)}（共 ${g.vo2_max.length} 筆）` : "尚無資料"}</div>
-          </div>
-          <div class="card">
-            <div class="kpi-head">
-              <span class="kpi-ico-chip tint-green">✦</span>
-              <div class="kpi-label">Garmin 體能年齡</div>
-            </div>
-            <div class="kpi-val" style="color:var(--green)">${fa && fa.fitness_age !== null ? fmtVal(fa.fitness_age, "歲") : fmtVal(null)}</div>
-            <div class="kpi-foot">${fa ? `實際年齡 ${fa.chronological_age ?? "—"} 歲 · 目標 ${fa.achievable_age ?? "—"} 歲` : "尚無資料"}</div>
-          </div>
-        </div>
-        <div class="grid-2" style="margin-top:16px">
-          <div class="card">
-            <div class="chart-head-row">
-              <div class="kpi-label">VO2 Max 歷史趨勢</div>
-              <span class="section-sub">${esc(vo2SubMeta)}</span>
-            </div>
-            ${vo2ChartHtml}
-            ${vo2List.length ? `<div class="vo2-match" id="vo2-strava-match"></div>` : ""}
-          </div>
-          <div class="card">
-            <div class="chart-head-row">
-              <div class="kpi-label">每日步數趨勢（近 30 天）</div>
-              <span class="section-sub">達標綠 · 一般藍</span>
-            </div>
-            ${renderBarChart("chart-steps", g.days_30, {
-              valueKey: "steps", labelKey: "label",
-              color: d => (d.steps || 0) >= (d.step_goal || 8000) ? "#0d9488" : "#0284c7",
-              unit: "步",
-              tipFormatter: d => `${d.date}：${(d.steps ?? 0).toLocaleString()} 步（目標 ${(d.step_goal ?? 0).toLocaleString()}）`,
-            })}
-          </div>
-        </div>
+        ${GS.healthBody ? GS.healthBody.renderBodySubpanelHtml(g, { vo2List, vo2ChartHtml, vo2SubMeta }) : ""}
       </div>
     `;
     bindChartTips(el);
+    GS.healthBody?.mountBodySubpanel(el, g);
     const recSyncBar = el.querySelector("#hl-rec-sync-bar");
     const recWraps = [...el.querySelectorAll('.chart-wrap[data-sync-group="hl-recovery"]')];
     if (recSyncBar && recWraps.length && Array.isArray(g.days_30) && g.days_30.length) {

@@ -15,7 +15,12 @@
   function buildMonthOptions() {
     const s = DATA.strava || {};
     const gc = (DATA.completeness && DATA.completeness.garmin) || {};
-    const candidates = [s.earliest_date, gc.earliest_date, s.latest_date, gc.latest_date].filter(Boolean).sort();
+    const bc = (DATA.garmin && DATA.garmin.body_comp) || {};
+    const bcRecs = Array.isArray(bc.records) ? bc.records : [];
+    const candidates = [
+      s.earliest_date, gc.earliest_date, s.latest_date, gc.latest_date,
+      bcRecs.length ? bcRecs[0].date : null, bcRecs.length ? bcRecs[bcRecs.length - 1].date : null,
+    ].filter(Boolean).sort();
     const minYm = candidates.length ? candidates[0].slice(0, 7) : new Date().toISOString().slice(0, 7);
     const maxYm = candidates.length ? candidates[candidates.length - 1].slice(0, 7) : minYm;
     const out = [];
@@ -41,6 +46,16 @@
     if (ssD !== null) CAL_SELECTED_DATE = ssD || null;
     const actsByDate = (DATA.strava && DATA.strava.calendar_by_date) || {};
     const healthByDate = (DATA.garmin && DATA.garmin.calendar_health) || {};
+    const allBodyRecs = (DATA.garmin && DATA.garmin.body_comp && Array.isArray(DATA.garmin.body_comp.records))
+      ? DATA.garmin.body_comp.records
+      : [];
+    const bodyByDate = {};
+    allBodyRecs.forEach(r => {
+      if (r && r.date) {
+        if (!bodyByDate[r.date]) bodyByDate[r.date] = [];
+        bodyByDate[r.date].push(r);
+      }
+    });
     const months = buildMonthOptions();
     if (!CAL_MONTH || !months.includes(CAL_MONTH)) {
       CAL_MONTH = months[0] || new Date().toISOString().slice(0, 7);
@@ -60,7 +75,7 @@
     const todayIso = new Date().toISOString().slice(0, 10);
 
     let mActs = 0, mSec = 0, mKm = 0, mElev = 0, mStravaCal = 0, mEpocSum = 0, mEpocDays = 0;
-    const mSleep = [], mHrv = [], mRhr = [], mSteps = [], mCalTot = [], mCalAct = [], mCalRest = [];
+    const mSleep = [], mHrv = [], mRhr = [], mSteps = [], mCalTot = [], mCalAct = [], mCalRest = [], mWt = [], mFat = [];
     for (let d = 1; d <= daysInMonth; d++) {
       const dIso = `${CAL_MONTH}-${String(d).padStart(2, "0")}`;
       (actsByDate[dIso] || []).forEach(a => {
@@ -79,12 +94,15 @@
         if (h.cal_tot !== undefined) mCalTot.push(h.cal_tot);
         if (h.cal_act !== undefined) mCalAct.push(h.cal_act);
         if (h.cal_rest !== undefined) mCalRest.push(h.cal_rest);
+        if (h.wt !== undefined) mWt.push(Number(h.wt));
+        if (h.fat !== undefined) mFat.push(Number(h.fat));
         if (h.epoc !== undefined) { mEpocSum += Number(h.epoc); mEpocDays += 1; }
       }
     }
     const avg = arr => arr.length ? (arr.reduce((a, b) => a + b, 0) / arr.length) : null;
     const mSleepAvg = avg(mSleep), mHrvAvg = avg(mHrv), mRhrAvg = avg(mRhr), mStepsAvg = avg(mSteps);
     const mCalTotAvg = avg(mCalTot), mCalActAvg = avg(mCalAct), mCalRestAvg = avg(mCalRest);
+    const mWtAvg = avg(mWt), mFatAvg = avg(mFat);
 
     const monthOpts = months.map(ym => `<option value="${ym}" ${ym === CAL_MONTH ? "selected" : ""}>${ym.replace("-", " 年 ")} 月</option>`).join("");
     const curIdx = months.indexOf(CAL_MONTH);
@@ -111,8 +129,13 @@
         h.cal_tot !== undefined ? `<span style="color:var(--amber)" title="Garmin 每日熱量：靜態 ${h.cal_rest ?? "—"} / 動態 ${h.cal_act ?? "—"} / 總 ${h.cal_tot} kcal">${h.cal_tot}卡</span>` : "",
       ].filter(Boolean).join(" ") : "";
 
+      const wtBadge = h && h.wt !== undefined
+        ? `<span class="cal-wt-badge" title="體重 ${h.wt} kg${h.fat !== undefined ? ` · 體脂 ${h.fat}%` : ""}${h.mus_p !== undefined ? ` · 骨骼肌 ${h.mus_p}%` : ""}">${h.wt}kg</span>`
+        : "";
+
       const dots = [
         ...list.slice(0, 3).map(a => `<span class="cal-dot" style="background:${sportColor(a.type)}"></span>`),
+        h && h.wt !== undefined ? `<span class="cal-dot" style="background:#ec4899"></span>` : "",
         h && h.epoc !== undefined ? `<span class="cal-dot" style="background:#f59e0b"></span>` : "",
         h && h.sl_h !== undefined ? `<span class="cal-dot" style="background:#818cf8"></span>` : "",
         h && h.hrv !== undefined ? `<span class="cal-dot" style="background:#10b981"></span>` : "",
@@ -120,7 +143,7 @@
 
       cellsHtml += `
         <div class="cal-cell ${isSel ? "selected" : ""} ${isToday ? "today" : ""}" data-date="${dIso}">
-          <div class="cal-day-head"><span class="cal-day-num">${d}</span></div>
+          <div class="cal-day-head"><span class="cal-day-num">${d}</span>${wtBadge}</div>
           ${pills}
           <div class="cal-h-row">${hBadges}</div>
           <div class="cal-dots">${dots}</div>
@@ -130,15 +153,57 @@
     function buildDayListHtml(dIso) {
       const selActs = actsByDate[dIso] || [];
       const selHealth = healthByDate[dIso] || null;
+      const selBody = bodyByDate[dIso] || [];
       const selTitle = GS.calModal ? GS.calModal.formatDayTitle(dIso) : dIso;
       const isToday = dIso === todayIso;
 
-      const healthRowHtml = selHealth
+      const hasGarminCore = Boolean(selHealth && (
+        selHealth.sl_h !== undefined || selHealth.hrv !== undefined || selHealth.rhr !== undefined
+        || selHealth.steps !== undefined || selHealth.cal_tot !== undefined || selHealth.epoc !== undefined
+        || selHealth.bb_h !== undefined || selHealth.hyd !== undefined || selHealth.vo2 !== undefined || selHealth.st !== undefined
+      ));
+      const hasFallbackWt = !selBody.length && Boolean(selHealth && selHealth.wt !== undefined);
+
+      const bodyRowsHtml = selBody.length
+        ? selBody.map((r, bIdx) => {
+            const parts = [
+              `${r.weight_kg} kg`,
+              r.body_fat_pct != null ? `體脂 ${r.body_fat_pct}%` : null,
+              r.skeletal_muscle_pct != null ? `肌 ${r.skeletal_muscle_pct}%` : null,
+            ].filter(Boolean).join(" · ");
+            return `
+              <button type="button" class="cal-event-row" data-open-body="${esc(dIso)}" data-body-idx="${bIdx}" aria-label="查看當日體組成詳情">
+                <span class="cal-event-bar" style="background:#ec4899"></span>
+                <span class="cal-event-name">${esc(r.model ? `歐姆龍 ${r.model}` : "歐姆龍體組成")}${r.time ? ` <span class="cal-event-subtime">${esc(r.time)}</span>` : ""}</span>
+                <span class="cal-event-meta">
+                  <span class="cal-event-time">${esc(parts)}</span>
+                  <span class="cal-event-chev" aria-hidden="true">${ico("chevron-right", "ico ico-sm")}</span>
+                </span>
+              </button>`;
+          }).join("")
+        : (hasFallbackWt
+          ? `<button type="button" class="cal-event-row" data-open-body="${esc(dIso)}" data-body-idx="0" aria-label="查看當日體組成詳情">
+              <span class="cal-event-bar" style="background:#ec4899"></span>
+              <span class="cal-event-name">Garmin 體重紀錄</span>
+              <span class="cal-event-meta">
+                <span class="cal-event-time">${selHealth.wt} kg${selHealth.fat !== undefined ? ` · 體脂 ${selHealth.fat}%` : ""}</span>
+                <span class="cal-event-chev" aria-hidden="true">${ico("chevron-right", "ico ico-sm")}</span>
+              </span>
+            </button>`
+          : "");
+
+      const garminPreview = hasGarminCore ? [
+        selHealth.sl_h !== undefined ? `睡 ${selHealth.sl_h}h` : null,
+        selHealth.hrv !== undefined ? `HRV ${selHealth.hrv}` : null,
+        selHealth.rhr !== undefined ? `${selHealth.rhr}bpm` : null,
+      ].filter(Boolean).join(" · ") || "整日" : "";
+
+      const healthRowHtml = hasGarminCore
         ? `<button type="button" class="cal-event-row" data-open-health="${esc(dIso)}" aria-label="查看當日 Garmin 健康數據">
             <span class="cal-event-bar" style="background:var(--garmin)"></span>
             <span class="cal-event-name">Garmin 健康數據</span>
             <span class="cal-event-meta">
-              <span class="cal-event-time">整日</span>
+              <span class="cal-event-time">${esc(garminPreview)}</span>
               <span class="cal-event-chev" aria-hidden="true">${ico("chevron-right", "ico ico-sm")}</span>
             </span>
           </button>`
@@ -159,12 +224,21 @@
           </button>`;
       }).join("");
 
-      const emptyActNote = !selActs.length
-        ? `<div class="cal-event-empty">${selHealth ? "本日無 Strava 運動紀錄（休息日）" : "當日無運動與健康紀錄"}</div>`
-        : "";
-      const listBlock = (healthRowHtml || actRowsHtml)
-        ? `<div class="cal-event-list">${healthRowHtml}${actRowsHtml}</div>${emptyActNote}`
-        : emptyActNote;
+      const bodySection = `
+        <div class="cal-group">
+          <div class="cal-group-title">體組成</div>
+          ${bodyRowsHtml ? `<div class="cal-event-list">${bodyRowsHtml}</div>` : `<div class="cal-event-empty">當日無體組成紀錄</div>`}
+        </div>`;
+      const healthSection = `
+        <div class="cal-group">
+          <div class="cal-group-title">健康</div>
+          ${healthRowHtml ? `<div class="cal-event-list">${healthRowHtml}</div>` : `<div class="cal-event-empty">當日無健康紀錄</div>`}
+        </div>`;
+      const actSection = `
+        <div class="cal-group">
+          <div class="cal-group-title">運動</div>
+          ${actRowsHtml ? `<div class="cal-event-list">${actRowsHtml}</div>` : `<div class="cal-event-empty">當日無運動紀錄</div>`}
+        </div>`;
 
       return `
         <div class="cal-day-bar">
@@ -174,7 +248,7 @@
             <span class="cal-day-count">${selActs.length ? `${selActs.length} 筆活動` : "無活動"}</span>
           </div>
         </div>
-        ${listBlock}`;
+        ${actSection}${healthSection}${bodySection}`;
     }
 
     const { enterStyle, enterCls, fadeCls, outHtml } = buildStageAnimMeta(anim, "cal-grid cal-grid-out");
@@ -208,7 +282,7 @@
             </div>
             <div class="cal-summary-row">
               <span class="cal-sum-tag" style="color:var(--garmin)">健康月均</span>
-              <span>睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} · HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} · 靜心 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} · 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} · 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）` : "—"}${mEpocDays > 0 ? ` · 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
+              <span>睡眠 ${mSleepAvg !== null ? mSleepAvg.toFixed(1) + " hr" : "—"} · HRV ${mHrvAvg !== null ? Math.round(mHrvAvg) + " ms" : "—"} · 靜心 ${mRhrAvg !== null ? Math.round(mRhrAvg) + " bpm" : "—"} · 步數 ${mStepsAvg !== null ? Math.round(mStepsAvg).toLocaleString() : "—"} · 卡路里 ${mCalTotAvg !== null ? `總 ${Math.round(mCalTotAvg).toLocaleString()}（靜 ${mCalRestAvg !== null ? Math.round(mCalRestAvg).toLocaleString() : "—"} / 動 ${mCalActAvg !== null ? Math.round(mCalActAvg).toLocaleString() : "—"}）` : "—"}${mWtAvg !== null ? ` · 體重 ${mWtAvg.toFixed(1)} kg${mFatAvg !== null ? `（體脂 ${mFatAvg.toFixed(1)}%）` : ""}` : ""}${mEpocDays > 0 ? ` · 月總 EPOC ${Math.round(mEpocSum).toLocaleString()}` : ""}</span>
             </div>
           </div>
         </div>
@@ -231,6 +305,20 @@
             dateIso: dIso,
             actIdx: Number(row.dataset.actIdx || 0),
             acts: actsByDate[dIso] || [],
+            bodyRecs: bodyByDate[dIso] || [],
+            health: healthByDate[dIso] || null,
+          });
+          return;
+        }
+        const bBtn = e.target.closest("[data-open-body]");
+        if (bBtn) {
+          const dIso = bBtn.dataset.openBody || CAL_SELECTED_DATE;
+          GS.calModal?.open({
+            mode: "body",
+            dateIso: dIso,
+            bodyIdx: Number(bBtn.dataset.bodyIdx || 0),
+            bodyRecs: bodyByDate[dIso] || [],
+            acts: actsByDate[dIso] || [],
             health: healthByDate[dIso] || null,
           });
           return;
@@ -242,6 +330,7 @@
             mode: "health",
             dateIso: dIso,
             actIdx: 0,
+            bodyRecs: bodyByDate[dIso] || [],
             acts: actsByDate[dIso] || [],
             health: healthByDate[dIso] || null,
           });

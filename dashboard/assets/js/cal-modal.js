@@ -40,15 +40,43 @@
         <div class="health-chip">總卡路里<strong>${selHealth.cal_tot !== undefined ? `${selHealth.cal_tot.toLocaleString()} kcal` : "—"}</strong></div>
         <div class="health-chip">EPOC 負荷<strong>${selHealth.epoc !== undefined ? selHealth.epoc : "—"}</strong></div>
         <div class="health-chip">有氧／無氧效益<strong>${selHealth.aero_te !== undefined ? `${selHealth.aero_te} / ${selHealth.anaero_te ?? "—"}${selHealth.te_lbl ? `（${esc(fmtTeLabel(selHealth.te_lbl))}）` : ""}` : "—"}</strong></div>
-        <div class="health-chip">體重 / VO2<strong>${selHealth.wt !== undefined ? `${selHealth.wt} kg` : "—"} / ${selHealth.vo2 !== undefined ? selHealth.vo2 : "—"}</strong></div>
+        <div class="health-chip">體重 / 體脂 / VO2<strong>${selHealth.wt !== undefined ? `${selHealth.wt} kg` : "—"}${selHealth.fat !== undefined ? ` (${selHealth.fat}%)` : ""} / ${selHealth.vo2 !== undefined ? selHealth.vo2 : "—"}</strong></div>
+        ${selHealth.mus_p !== undefined ? `<div class="health-chip">骨骼肌 / BMI<strong>${selHealth.mus_p}%${selHealth.mus_k !== undefined ? ` (${selHealth.mus_k} kg)` : ""} / ${selHealth.bmi ?? "—"}</strong></div>` : ""}
+        ${selHealth.vfat !== undefined || selHealth.bmr !== undefined ? `<div class="health-chip">內臟脂肪 / BMR / 體齡<strong>${selHealth.vfat ?? "—"} / ${selHealth.bmr ? `${selHealth.bmr} kcal` : "—"} / ${selHealth.bage ? `${selHealth.bage} 歲` : "—"}</strong></div>` : ""}
       </div>`;
   }
 
-  function openCalDetailModal({ mode, dateIso, actIdx = 0, acts = [], health = null, items = null, healthByDate = null }) {
+  function buildBodyChipsHtml(rec) {
+    if (!rec) return `<div class="cal-event-empty">當日無體組成紀錄</div>`;
+    return `
+      <div class="health-chips">
+        <div class="health-chip">體重<strong>${rec.weight_kg} kg</strong></div>
+        <div class="health-chip">BMI<strong>${rec.bmi !== undefined && rec.bmi !== null ? rec.bmi : "—"}</strong></div>
+        <div class="health-chip">體脂肪率<strong>${rec.body_fat_pct !== undefined && rec.body_fat_pct !== null ? `${rec.body_fat_pct}%` : "—"}</strong></div>
+        <div class="health-chip">體脂肪量<strong>${rec.body_fat_kg !== undefined && rec.body_fat_kg !== null ? `${rec.body_fat_kg} kg` : "—"}</strong></div>
+        <div class="health-chip">骨骼肌率<strong>${rec.skeletal_muscle_pct !== undefined && rec.skeletal_muscle_pct !== null ? `${rec.skeletal_muscle_pct}%` : "—"}</strong></div>
+        <div class="health-chip">骨骼肌重<strong>${rec.skeletal_muscle_kg !== undefined && rec.skeletal_muscle_kg !== null ? `${rec.skeletal_muscle_kg} kg` : "—"}</strong></div>
+        <div class="health-chip">內臟脂肪<strong>${rec.visceral_fat !== undefined && rec.visceral_fat !== null ? rec.visceral_fat : "—"}</strong></div>
+        <div class="health-chip">基礎代謝<strong>${rec.bmr_kcal !== undefined && rec.bmr_kcal !== null ? `${rec.bmr_kcal} kcal` : "—"}</strong></div>
+        <div class="health-chip">身體年齡<strong>${rec.body_age !== undefined && rec.body_age !== null ? `${rec.body_age} 歲` : "—"}</strong></div>
+      </div>`;
+  }
+
+  function openCalDetailModal({ mode, dateIso, actIdx = 0, bodyIdx = 0, bodyRecs = [], acts = [], health = null, items = null, healthByDate = null }) {
     closeCalModal();
     const selActs = Array.isArray(acts) ? acts : [];
     const selHealth = health || null;
     const isListMode = Array.isArray(items) && items.length > 0;
+    const selBody = Array.isArray(bodyRecs) && bodyRecs.length
+      ? bodyRecs
+      : (selHealth && selHealth.wt !== undefined
+        ? [{ date: dateIso, measured_at: dateIso, weight_kg: selHealth.wt, body_fat_pct: selHealth.fat, bmi: selHealth.bmi }]
+        : []);
+    const hasGarminCore = Boolean(selHealth && (
+      selHealth.sl_h !== undefined || selHealth.hrv !== undefined || selHealth.rhr !== undefined
+      || selHealth.steps !== undefined || selHealth.cal_tot !== undefined || selHealth.epoc !== undefined
+      || selHealth.bb_h !== undefined || selHealth.hyd !== undefined || selHealth.vo2 !== undefined || selHealth.st !== undefined
+    ));
 
     const slides = [];
     if (isListMode) {
@@ -57,16 +85,25 @@
         slides.push({ mode: "activity", actIdx: idx, act: a, dateIso: d, label: a.name || a.type || "運動詳情" });
       });
     } else {
-      if (selHealth) slides.push({ mode: "health", actIdx: -1, dateIso, label: "Garmin 健康數據" });
       selActs.forEach((a, idx) => {
         slides.push({ mode: "activity", actIdx: idx, act: a, dateIso, label: a.name || a.type || "運動詳情" });
+      });
+      if (hasGarminCore || (!selBody.length && selHealth)) {
+        slides.push({ mode: "health", actIdx: -1, dateIso, label: "Garmin 健康數據" });
+      }
+      selBody.forEach((r, idx) => {
+        slides.push({ mode: "body", bodyIdx: idx, bodyRec: r, dateIso, label: r.model ? `歐姆龍 ${r.model}` : "體組成" });
       });
     }
     if (!slides.length) return;
 
     let curSlideIdx = isListMode
       ? Math.max(0, Math.min(slides.length - 1, Number(actIdx || 0)))
-      : slides.findIndex(s => s.mode === mode && (mode === "health" || s.actIdx === actIdx));
+      : slides.findIndex(s => s.mode === mode && (
+        mode === "health"
+        || (mode === "body" && s.bodyIdx === bodyIdx)
+        || (mode === "activity" && s.actIdx === actIdx)
+      ));
     if (curSlideIdx < 0) curSlideIdx = 0;
 
     const backdrop = document.createElement("div");
@@ -133,7 +170,31 @@
         const stravaHref = act.url || (act.activity_id ? `https://www.strava.com/activities/${act.activity_id}` : "");
         const fitHref = act.export_original_url || (act.activity_id ? `https://www.strava.com/activities/${act.activity_id}/export_original` : "");
 
+        if (s.mode === "body") {
+        const rec = s.bodyRec || selBody[s.bodyIdx];
+        const mTime = rec && rec.time ? ` ${rec.time}` : "";
         const headHtml = `
+          <div class="mgr-head">
+            <div class="cal-modal-badges">
+              <span class="badge" style="color:#db2777;border-color:rgba(236,72,153,0.38)">${esc(rec?.model ? `歐姆龍 ${rec.model}` : "身體組成")}</span>
+              <span class="cal-modal-date">${esc(selTitle)}${esc(mTime)}</span>
+            </div>
+            <button type="button" class="cal-modal-pill cal-modal-close" data-cal-modal-close aria-label="關閉視窗" title="關閉">${ico("x", "ico")}</button>
+          </div>
+          <h3 class="cal-modal-title">${rec ? `${rec.weight_kg} kg${rec.body_fat_pct != null ? ` · 體脂 ${rec.body_fat_pct}%` : ""}` : "身體組成"}</h3>
+          ${pagerHtml}`;
+        const quickLinks = (hasGarminCore || selActs.length) ? `
+          <div class="cal-modal-health-strip">
+            <div class="cal-modal-health-head"><span>同日紀錄</span></div>
+            <div class="cal-modal-act-pills">
+              ${hasGarminCore ? `<button type="button" class="cal-modal-pill" data-switch-mode="health"><span class="cal-dot" style="background:var(--garmin)"></span> Garmin 健康</button>` : ""}
+              ${selActs.map((a, idx) => `<button type="button" class="cal-modal-pill" data-switch-act="${idx}"><span class="cal-dot" style="background:${sportColor(a.type)}"></span> ${esc(a.name || a.type)}</button>`).join("")}
+            </div>
+          </div>` : "";
+        return { headHtml, bodyHtml: `${buildBodyChipsHtml(rec)}${quickLinks}` };
+      }
+
+      const headHtml = `
           <div class="mgr-head">
             <div class="cal-modal-badges">
               <span class="badge badge-strava" style="border-left:3px solid ${sportColor(act.type)}">${esc(act.type)}</span>
@@ -176,6 +237,30 @@
         return { headHtml, bodyHtml };
       }
 
+      if (s.mode === "body") {
+        const rec = s.bodyRec || selBody[s.bodyIdx];
+        const mTime = rec && rec.time ? ` ${rec.time}` : "";
+        const headHtml = `
+          <div class="mgr-head">
+            <div class="cal-modal-badges">
+              <span class="badge" style="color:#db2777;border-color:rgba(236,72,153,0.38)">${esc(rec?.model ? `歐姆龍 ${rec.model}` : "身體組成")}</span>
+              <span class="cal-modal-date">${esc(selTitle)}${esc(mTime)}</span>
+            </div>
+            <button type="button" class="cal-modal-pill cal-modal-close" data-cal-modal-close aria-label="關閉視窗" title="關閉">${ico("x", "ico")}</button>
+          </div>
+          <h3 class="cal-modal-title">${rec ? `${rec.weight_kg} kg${rec.body_fat_pct != null ? ` · 體脂 ${rec.body_fat_pct}%` : ""}` : "身體組成"}</h3>
+          ${pagerHtml}`;
+        const quickLinks = (hasGarminCore || selActs.length) ? `
+          <div class="cal-modal-health-strip">
+            <div class="cal-modal-health-head"><span>同日紀錄</span></div>
+            <div class="cal-modal-act-pills">
+              ${hasGarminCore ? `<button type="button" class="cal-modal-pill" data-switch-mode="health"><span class="cal-dot" style="background:var(--garmin)"></span> Garmin 健康</button>` : ""}
+              ${selActs.map((a, idx) => `<button type="button" class="cal-modal-pill" data-switch-act="${idx}"><span class="cal-dot" style="background:${sportColor(a.type)}"></span> ${esc(a.name || a.type)}</button>`).join("")}
+            </div>
+          </div>` : "";
+        return { headHtml, bodyHtml: `${buildBodyChipsHtml(rec)}${quickLinks}` };
+      }
+
       const headHtml = `
         <div class="mgr-head">
           <div class="cal-modal-badges">
@@ -187,10 +272,11 @@
         <h3 class="cal-modal-title">每日睡眠 · HRV · 熱量 · EPOC 負荷</h3>
         ${pagerHtml}`;
 
-      const actBackChips = selActs.length ? `
+      const actBackChips = (selBody.length || selActs.length) ? `
         <div class="cal-modal-health-strip">
-          <div class="cal-modal-health-head"><span>當日運動紀錄</span></div>
+          <div class="cal-modal-health-head"><span>同日紀錄</span></div>
           <div class="cal-modal-act-pills">
+            ${selBody.length ? `<button type="button" class="cal-modal-pill" data-switch-mode="body"><span class="cal-dot" style="background:#ec4899"></span> 身體組成</button>` : ""}
             ${selActs.map((a, idx) => `<button type="button" class="cal-modal-pill" data-switch-act="${idx}"><span class="cal-dot" style="background:${sportColor(a.type)}"></span> ${esc(a.name || a.type)}</button>`).join("")}
           </div>
         </div>` : "";
@@ -266,6 +352,13 @@
       if (dotBtn) {
         const targetIdx = Number(dotBtn.dataset.slideTo);
         if (targetIdx !== curSlideIdx) renderSlide(targetIdx, targetIdx > curSlideIdx ? "next" : "prev");
+        return;
+      }
+      const swMode = e.target.closest("[data-switch-mode]");
+      if (swMode) {
+        const m = swMode.dataset.switchMode;
+        const idx = slides.findIndex(s => s.mode === m);
+        if (idx >= 0) renderSlide(idx, idx > curSlideIdx ? "next" : "prev");
         return;
       }
       const swAct = e.target.closest("[data-switch-act]");

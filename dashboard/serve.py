@@ -35,6 +35,7 @@ from generate_dashboard import (
     generate_dashboard_bundle,
 )
 from qr_terminal import render_qr_terminal
+from omron_body import merge_omron_records, parse_omron_csv
 from starred_prefs import load_starred_prefs, save_starred_prefs
 
 _SYNC_LOCK = threading.Lock()
@@ -252,6 +253,24 @@ def make_handler(
                             "prefs": saved,
                             "payload": payload,
                             "message": "已儲存星號路段管理設定。",
+                        })
+                        return
+
+                    if path == "/api/body/import-omron":
+                        csv_text = body.get("csv_text", "") if isinstance(body, dict) else ""
+                        parsed = parse_omron_csv(str(csv_text))
+                        if not parsed:
+                            self._send_json(400, {"ok": False, "error": "CSV 中找不到有效的歐姆龍體組成紀錄，請確認欄位格式。"})
+                            return
+                        merged = merge_omron_records(data_dir, parsed)
+                        payload = _rebuild_bundle()
+                        self._send_json(200, {
+                            "ok": True,
+                            "added": merged["added"],
+                            "updated": merged["updated"],
+                            "total": merged["total"],
+                            "payload": payload,
+                            "message": f"歐姆龍體組成匯入完成：新增 {merged['added']} 筆、更新 {merged['updated']} 筆（總計 {merged['total']} 筆）。",
                         })
                         return
 

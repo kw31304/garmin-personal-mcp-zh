@@ -200,6 +200,23 @@ body[data-page="calendar"] .cal-cell {
   display: flex;
   flex-direction: column;
 }
+.cal-group { margin-bottom: 12px; }
+.cal-group:last-child { margin-bottom: 0; }
+.cal-group-title {
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  padding: 2px 4px 4px;
+  border-bottom: 1px solid var(--border);
+}
+.cal-event-subtime {
+  margin-left: 4px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .hist-event-list {
   margin-top: 6px;
   border-top: 1px solid var(--border);

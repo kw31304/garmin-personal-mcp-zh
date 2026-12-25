@@ -1145,6 +1145,84 @@ class VercelCloudTests(unittest.TestCase):
             self.assertIn("payload", saved)
             self.assertEqual(cloud_app._WARM_CACHE["etag"], "etag-new")
 
+    def test_omron_csv_import_dedup_and_garmin_aggregation(self):
+        import sys
+        from datetime import date
+
+        dash_dir = Path(__file__).resolve().parents[1] / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import agg_garmin
+        import omron_body
+
+        sample_csv = (
+            '\ufeff"測量日期","時區","體重(kg)","體脂肪(%)","體脂肪量(kg)","內臟脂肪程度","基礎代謝(kcal)","骨骼肌(%)","骨骼肌重量(kg)","BMI","身體年齡(歲)","型號"\n'
+            '"2026/12/14 06:52","Asia/Taipei","70.60","21.4","15.1","6","1626","33.5","23.7","21.8","38","HBF-222T"\n'
+            '"2026/12/17 06:51","Asia/Taipei","72.10","21.9","15.8","7","1651","33.8","24.4","22.3","39","HBF-222T"\n'
+            '"bad-row","Asia/Taipei","0","","","7","1651","","","","","HBF-222T"\n'
+        )
+        parsed = omron_body.parse_omron_csv(sample_csv)
+        self.assertEqual(len(parsed), 2)
+        self.assertEqual(parsed[0]["measured_at"], "2026-12-14 06:52")
+        self.assertEqual(parsed[1]["skeletal_muscle_kg"], 24.4)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            first = omron_body.merge_omron_records(data_dir, parsed)
+            self.assertEqual((first["added"], first["updated"], first["total"]), (2, 0, 2))
+            second = omron_body.merge_omron_records(data_dir, parsed)
+            self.assertEqual((second["added"], second["updated"], second["total"]), (0, 0, 2))
+
+            garmin_agg = agg_garmin.aggregate_garmin(data_dir, date(2026, 12, 25))
+            self.assertEqual(garmin_agg["body_comp"]["source"], "omron")
+            self.assertEqual(garmin_agg["body_comp"]["count"], 2)
+            self.assertEqual(garmin_agg["weight"][-1]["kg"], 72.1)
+            ch = garmin_agg["calendar_health"]["2026-12-17"]
+            self.assertEqual(ch["wt"], 72.1)
+            self.assertEqual(ch["fat"], 21.9)
+            self.assertEqual(ch["vfat"], 7)
+            self.assertEqual(ch["bmr"], 1651)
+            self.assertEqual(ch["mus_p"], 33.8)
+            self.assertEqual(ch["mus_k"], 24.4)
+            self.assertEqual(ch["bage"], 39)
+
+    def test_cloud_import_omron_route_persists_blob(self):
+        import os
+        import sys
+        from fastapi.testclient import TestClient
+
+        root_dir = Path(__file__).resolve().parents[1]
+        if str(root_dir) not in sys.path:
+            sys.path.insert(0, str(root_dir))
+        import app as cloud_app
+
+        sample_csv = (
+            '"測量日期","時區","體重(kg)","體脂肪(%)","體脂肪量(kg)","內臟脂肪程度","基礎代謝(kcal)","骨骼肌(%)","骨骼肌重量(kg)","BMI","身體年齡(歲)","型號"\n'
+            '"2026/12/17 06:51","Asia/Taipei","72.10","21.9","15.8","7","1651","33.8","24.4","22.3","39","HBF-222T"\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            fake_store = MagicMock()
+            fake_store.hydrate_data_dir.return_value = False
+            fake_store.read_meta.return_value = {}
+            fake_store.get_payload.return_value = None
+            saved_flags = []
+            fake_store.save_archive.side_effect = lambda d: saved_flags.append("archive") or "etag1"
+            fake_store.save_payload.side_effect = lambda p: saved_flags.append("payload") or "etag2"
+            with patch.dict(os.environ, {"DASHBOARD_PASSCODE": "pw123", "BLOB_READ_WRITE_TOKEN": "tok"}), patch.object(
+                cloud_app, "get_store", return_value=fake_store
+            ), patch.object(cloud_app, "cloud_data_dir", return_value=data_dir):
+                client = TestClient(cloud_app.app)
+                client.post("/login", data={"passcode": "pw123", "next": "/health.html"})
+                r = client.post("/api/body/import-omron", json={"csv_text": sample_csv})
+                self.assertEqual(r.status_code, 200)
+                body = r.json()
+                self.assertTrue(body["ok"])
+                self.assertEqual(body["added"], 1)
+                self.assertEqual(body["payload"]["garmin"]["body_comp"]["count"], 1)
+                self.assertIn("archive", saved_flags)
+                self.assertIn("payload", saved_flags)
+
 
 if __name__ == "__main__":
     unittest.main()

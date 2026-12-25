@@ -82,7 +82,7 @@
   .cal-grid { gap: 5px; }
   .cal-cell,
   body[data-page="calendar"] .cal-cell { min-height: 46px; padding: 4px 5px; border-radius: 11px; }
-  .cal-w-pill, .cal-h-row { display: none; }
+  .cal-w-pill, .cal-h-row, .cal-wt-badge { display: none; }
   .cal-dots { display: flex; }
   .cal-modal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .health-chips { grid-template-columns: repeat(2, minmax(0, 1fr)); }

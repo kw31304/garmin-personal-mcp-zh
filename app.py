@@ -51,6 +51,7 @@ from cloud_sync import (
 from completeness import compare_with_remote, compute_completeness
 from garmin_personal_mcp.config import load_dotenv
 from generate_dashboard import build_dashboard_payload
+from omron_body import merge_omron_records, parse_omron_csv
 from starred_prefs import save_starred_prefs
 
 load_dotenv()
@@ -224,6 +225,34 @@ async def api_starred_prefs(request: Request):
         "prefs": saved,
         "payload": payload,
         "message": "已儲存星號路段管理設定至雲端。",
+    })
+
+
+@app.post("/api/body/import-omron")
+async def api_import_omron(request: Request):
+    if denied := auth_guard(request, is_html=False):
+        return denied
+    body = await request.json()
+    csv_text = body.get("csv_text", "") if isinstance(body, dict) else ""
+    parsed = parse_omron_csv(str(csv_text))
+    if not parsed:
+        return JSONResponse({"ok": False, "error": "CSV 中找不到有效的歐姆龍體組成紀錄，請確認欄位格式。"}, status_code=400)
+    data_dir = cloud_data_dir(blob_configured)
+    store = get_store()
+    with _SYNC_LOCK:
+        if blob_configured():
+            store.hydrate_data_dir(data_dir)
+        merged = merge_omron_records(data_dir, parsed)
+        payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+        meta = read_cloud_meta(store, blob_configured)
+        persist_all(data_dir, store, payload, meta, blob_configured)
+    return JSONResponse({
+        "ok": True,
+        "added": merged["added"],
+        "updated": merged["updated"],
+        "total": merged["total"],
+        "payload": payload,
+        "message": f"歐姆龍體組成匯入完成：新增 {merged['added']} 筆、更新 {merged['updated']} 筆（總計 {merged['total']} 筆）。",
     })
 
 

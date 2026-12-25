@@ -267,3 +267,26 @@
   .hl-sync-chip { font-size: 0.70rem; padding: 2px 7px; }
   .hl-sync-card { padding: 12px 12px 10px; }
 }
+
+/* ---------------- OMRON 體組成趨勢與量測明細 ---------------- */
+.body-ctl-bar {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 8px; flex-wrap: wrap; margin: 10px 0 6px;
+}
+.body-ctl-group { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.body-import-status {
+  margin-top: 8px; padding: 7px 12px; border-radius: 10px; font-size: 0.78rem; font-weight: 600;
+  background: rgba(16, 185, 129, 0.12); color: var(--green);
+}
+.body-import-status.is-error { background: rgba(225, 29, 72, 0.12); color: var(--rose); }
+.body-rec-list { margin-top: 10px; border-top: 1px solid var(--border); }
+.body-rec-row {
+  padding: 8px 2px; border-bottom: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 2px;
+}
+.body-rec-row:last-child { border-bottom: 0; }
+.body-rec-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.body-rec-dt { font-size: 0.80rem; font-weight: 700; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.body-rec-wt { font-size: 0.88rem; font-weight: 800; color: var(--orange); font-variant-numeric: tabular-nums; }
+.body-rec-wt small { font-size: 0.73rem; font-weight: 600; color: var(--muted); margin-left: 4px; }
+.body-rec-sub { font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
