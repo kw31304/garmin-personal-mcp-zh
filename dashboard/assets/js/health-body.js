@@ -110,7 +110,7 @@
 
     return `
       <div class="grid-4">
-        <div class="card card-accent">
+        <div class="card">
           <div class="kpi-head">
             <span class="kpi-ico-chip tint-indigo">⚖</span>
             <div class="kpi-label">體重與體脂（最新）</div>

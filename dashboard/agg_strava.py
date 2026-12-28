@@ -62,18 +62,28 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
     def act_date(a: dict[str, Any]) -> str:
         return (a.get("start_date_local") or a.get("start_date") or "")[:10]
 
-    def window_summary(days: int) -> dict[str, Any]:
-        start_iso = (today - timedelta(days=days - 1)).isoformat()
-        end_iso = today.isoformat()
+    def period_summary(start_d: date, end_d: date, label: str) -> dict[str, Any]:
+        start_iso = start_d.isoformat()
+        end_iso = end_d.isoformat()
         sub = [a for a in acts if start_iso <= act_date(a) <= end_iso]
         return {
-            "days": days,
+            "label": label,
             "range": f"{start_iso} ~ {end_iso}",
             "count": len(sub),
             "hours": round(sum((a.get("moving_time") or 0) for a in sub) / 3600, 1),
             "km": round(sum((a.get("distance") or 0) for a in sub) / 1000, 1),
             "elevation_m": int(round(sum((a.get("total_elevation_gain") or 0) for a in sub))),
         }
+
+    cur_week_start = today - timedelta(days=today.weekday())
+    cur_week_end = cur_week_start + timedelta(days=6)
+    cur_month_start = today.replace(day=1)
+    if today.month == 12:
+        cur_month_end = date(today.year + 1, 1, 1) - timedelta(days=1)
+    else:
+        cur_month_end = date(today.year, today.month + 1, 1) - timedelta(days=1)
+    cur_year_start = date(today.year, 1, 1)
+    cur_year_end = date(today.year, 12, 31)
 
     # 90-day sport share
     start_90 = (today - timedelta(days=89)).isoformat()
@@ -354,7 +364,11 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         "total_activities": len(acts),
         "earliest_date": act_date(acts[-1]) if acts else None,
         "latest_date": act_date(acts[0]) if acts else None,
-        "windows": [window_summary(7), window_summary(30), window_summary(90)],
+        "windows": [
+            period_summary(cur_week_start, cur_week_end, "近 1 週"),
+            period_summary(cur_month_start, cur_month_end, "近 1 個月"),
+            period_summary(cur_year_start, cur_year_end, "本年度"),
+        ],
         "sport_share_90d": {"range": f"{start_90} ~ {end_iso}", "items": sport_share_90},
         "ride_highlights": ride_highlights,
         "run_pbs": run_pbs,

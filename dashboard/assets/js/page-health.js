@@ -68,9 +68,9 @@
     el.innerHTML = `
       <div id="sub-hl-sleep" class="subpanel active">
         <div class="grid-4">
-          <div class="card card-accent">
+          <div class="card">
             <div class="kpi-head">
-              <span class="kpi-ico-chip">${ico("moon")}</span>
+              <span class="kpi-ico-chip tint-indigo">${ico("moon")}</span>
               <div class="kpi-label">近 30 天平均睡眠</div>
             </div>
             <div class="kpi-val">${sl30 ? fmtVal(sl30.avg_hours, "hr") : fmtVal(null)}</div>
@@ -136,9 +136,9 @@
       <div id="sub-hl-recovery" class="subpanel">
         ${g.epoc_summary ? `
           <div class="grid-3">
-            <div class="card card-accent">
+            <div class="card">
               <div class="kpi-head">
-                <span class="kpi-ico-chip">${ico("heart-pulse")}</span>
+                <span class="kpi-ico-chip tint-garmin">${ico("heart-pulse")}</span>
                 <div class="kpi-label">近 7 天 EPOC 總負荷</div>
               </div>
               <div class="kpi-val">${g.epoc_summary.load_7d}</div>

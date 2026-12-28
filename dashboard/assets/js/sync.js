@@ -208,9 +208,9 @@
 
     el.innerHTML = `
       <div class="grid-4" style="margin-bottom:16px">
-        <div class="card card-accent">
+        <div class="card">
           <div class="kpi-head">
-            <span class="kpi-ico-chip">${ico("database")}</span>
+            <span class="kpi-ico-chip tint-garmin">${ico("database")}</span>
             <div class="kpi-label">Strava 詳情覆蓋</div>
           </div>
           <div class="kpi-val">${sc.details_pct ?? 0}<span class="kpi-unit">%</span></div>

@@ -2023,6 +2023,29 @@ body[data-page="calendar"] .cal-cell {
   background: rgba(16, 185, 129, 0.12); color: var(--green);
 }
 .body-import-status.is-error { background: rgba(225, 29, 72, 0.12); color: var(--rose); }
+
+/* ---------------- 運動總覽週／月可滑動統計卡片 ---------------- */
+.ov-swipe-card {
+  position: relative;
+  overflow: hidden;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.ov-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ov-card-nav { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
+.ov-card-btn {
+  appearance: none; width: 26px; height: 26px; border-radius: 999px;
+  border: 1px solid var(--border); background: var(--card-inner); color: var(--text);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  font-size: 0.72rem; font-weight: 700; padding: 0; transition: background-color 0.14s ease;
+}
+.ov-card-btn:hover:not(:disabled) { background: var(--pill-surface-hover); }
+.ov-card-btn:disabled { opacity: 0.32; cursor: not-allowed; }
+.ov-card-btn img.ico { width: 13px; height: 13px; }
+.ov-card-pane { will-change: transform, opacity; transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease; }
+.ov-card-pane.dragging { transition: none; cursor: grabbing; }
+.ov-card-pane.cal-enter { animation: calSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
 /* ---------------- 資料表格、年份篩選與控制膠囊 ---------------- */
 .table-wrap { width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }

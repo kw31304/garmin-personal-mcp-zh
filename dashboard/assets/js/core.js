@@ -382,7 +382,7 @@
             "input, textarea, select, option, " +
             ".seg-map-box, #seg-leaflet-map, .gm-style, .seg-elev-wrap, " +
             ".chart-wrap, .chart-svg, .ratio-bar, .donut-svg, .cat-bars, " +
-            ".table-wrap, .subtabs, .grp-pills-bar, " +
+            ".table-wrap, .subtabs, .grp-pills-bar, .ov-swipe-card, " +
             ".mgr-modal-backdrop, #starred-mgr-panel"
           )) return true;
           const histStage = target.closest(".hist-stage");

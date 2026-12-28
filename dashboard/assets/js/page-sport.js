@@ -213,17 +213,6 @@
     const s = DATA.strava;
     const rh = s.ride_highlights;
 
-    const windowsHtml = s.windows.map((w, idx) => `
-      <div class="card${idx === 1 ? " card-accent" : ""}">
-        <div class="kpi-head">
-          <span class="kpi-ico-chip${idx === 1 ? "" : " tint-strava"}">${ico("bike")}</span>
-          <div class="kpi-label">近 ${w.days} 天</div>
-        </div>
-        <div class="kpi-val">${w.hours}<span class="kpi-unit">小時</span></div>
-        <div class="kpi-foot">${w.count} 次活動 · ${w.km} km · 爬升 ${w.elevation_m.toLocaleString()} m</div>
-        <div class="kpi-foot" style="margin-top:4px;opacity:0.78;font-size:0.72rem">${esc(w.range)}</div>
-      </div>`).join("");
-
     const rideCardsHtml = rh ? `
       <div class="grid-4">
         <div class="card">
@@ -297,8 +286,8 @@
 
     el.innerHTML = `
       <div id="sub-sp-overview" class="subpanel active">
-        <div class="section-title">近況運動量<span class="section-sub">已同步 ${s.total_activities} 筆活動（${esc(s.earliest_date)} ~ ${esc(s.latest_date)}）</span></div>
-        <div class="grid-3">${windowsHtml}</div>
+        <div class="section-title">近況運動量<span class="section-sub">已同步 ${s.total_activities} 筆活動（${esc(s.earliest_date)} ~ ${esc(s.latest_date)}）· 左右滑動卡片切換週／月／年</span></div>
+        <div class="grid-3" id="sp-overview-windows"></div>
         <div class="section-title">騎乘里程碑<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
         ${rideCardsHtml}
       </div>
@@ -395,6 +384,7 @@
       { id: "sp-records", label: "運動統計與最佳", icon: "trophy" },
       { id: "sp-starred", label: "星號路段", icon: "star" },
     ]);
+    GS.sportOverview?.mountWindowCards?.(el.querySelector("#sp-overview-windows"), allActs, s.earliest_date);
     renderHistoryList();
 
     el.querySelector("#hist-list")?.addEventListener("click", e => {
