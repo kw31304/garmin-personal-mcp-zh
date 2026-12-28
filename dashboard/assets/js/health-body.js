@@ -131,7 +131,7 @@
             <span class="kpi-ico-chip tint-amber">◷</span>
             <div class="kpi-label">身體年齡／體能年齡</div>
           </div>
-          <div class="kpi-val" style="color:var(--green)">${latest && latest.body_age != null ? fmtVal(latest.body_age, "歲") : (fa && fa.fitness_age !== null ? fmtVal(fa.fitness_age, "歲") : fmtVal(null))}</div>
+          <div class="kpi-val" style="color:var(--green)">${latest && latest.body_age != null ? fmtVal(latest.body_age, "歲") : (fa && fa.fitness_age != null ? fmtVal(fa.fitness_age, "歲") : fmtVal(null))}</div>
           <div class="kpi-foot">${fa ? `Garmin 體能 ${fa.fitness_age ?? "—"} 歲 · 實際 ${fa.chronological_age ?? "—"} 歲` : (latest && latest.body_age != null ? `歐姆龍 ${esc(latest.model || "HBF")}` : "尚無資料")}</div>
         </div>
         <div class="card">
@@ -140,7 +140,7 @@
             <div class="kpi-label">VO2 Max 最大攝氧量</div>
           </div>
           <div class="kpi-val">${vo2Latest ? fmtVal(vo2Latest.value, "") : fmtVal(null)}</div>
-          <div class="kpi-foot">${vo2Latest ? `${esc(vo2Latest.date)} · ${esc(vo2Latest.sport)}（共 ${g.vo2_max.length} 筆）` : "尚無資料"}</div>
+          <div class="kpi-foot">${vo2Latest ? `${esc(vo2Latest.date)} · ${esc(vo2Latest.sport)}（共 ${vo2List.length} 筆）` : "尚無資料"}</div>
         </div>
       </div>
 
@@ -175,7 +175,7 @@
             <div class="kpi-label">每日步數趨勢（近 30 天）</div>
             <span class="section-sub">達標綠 · 一般藍</span>
           </div>
-          ${renderBarChart("chart-steps", g.days_30, {
+          ${renderBarChart("chart-steps", (g && g.days_30) || [], {
             valueKey: "steps", labelKey: "label",
             color: d => (d.steps || 0) >= (d.step_goal || 8000) ? "#0d9488" : "#0284c7",
             unit: "步",

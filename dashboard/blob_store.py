@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import gzip
+import hashlib
 import io
 import json
 import os
@@ -14,6 +15,30 @@ ARCHIVE_BLOB_PATH = "garmin-strava/archive.tar.gz"
 PAYLOAD_BLOB_PATH = "garmin-strava/payload.json.gz"
 META_BLOB_PATH = "garmin-strava/meta.json"
 _ETAG_MARKER = ".blob_etag"
+CLOUD_QUOTA_ERR_MSG = (
+    "Vercel Blob 雲端儲存空間已超出免費方案配額並暫停存取（HTTP 403），目前僅顯示空狀態；"
+    "請於 Vercel Dashboard 確認儲存配額重置時間或調整儲存方案。"
+)
+
+
+class BlobQuotaExceededError(RuntimeError):
+    """Raised when Vercel Blob rejects requests due to quota suspension (HTTP 403)."""
+
+
+def is_blob_quota_error(exc: Exception) -> bool:
+    """Return True when an exception indicates Blob HTTP 403 / quota suspension."""
+    if isinstance(exc, BlobQuotaExceededError):
+        return True
+    name = type(exc).__name__
+    msg = str(exc).lower()
+    return (
+        "BlobAccessError" in name
+        or "403" in msg
+        or "forbidden" in msg
+        or "suspended" in msg
+        or "limits-exceeded" in msg
+        or "quota" in msg
+    )
 
 
 def blob_configured() -> bool:
@@ -23,6 +48,23 @@ def blob_configured() -> bool:
         or os.environ.get("VERCEL_BLOB_READ_WRITE_TOKEN")
         or os.environ.get("BLOB_STORE_ID")
     )
+
+
+def compute_data_tree_hash(data_dir: Path) -> str:
+    """Compute a deterministic SHA-256 digest of all Garmin/Strava JSON files in `data_dir`."""
+    h = hashlib.sha256()
+    for top in ("garmin", "strava"):
+        sub = data_dir / top
+        if not sub.is_dir():
+            continue
+        for file_path in sorted(sub.rglob("*")):
+            if not file_path.is_file() or file_path.suffix != ".json":
+                continue
+            rel = file_path.relative_to(data_dir).as_posix()
+            h.update(rel.encode("utf-8"))
+            h.update(b"\0")
+            h.update(hashlib.sha256(file_path.read_bytes()).digest())
+    return h.hexdigest()
 
 
 def pack_data_dir(data_dir: Path) -> bytes:
@@ -39,7 +81,10 @@ def pack_data_dir(data_dir: Path) -> bytes:
                 if file_path.suffix != ".json":
                     continue
                 rel = file_path.relative_to(data_dir).as_posix()
-                tar.add(str(file_path), arcname=rel, recursive=False)
+                ti = tar.gettarinfo(str(file_path), arcname=rel)
+                ti.mtime = 0
+                with file_path.open("rb") as fp:
+                    tar.addfile(ti, fp)
     return buf.getvalue()
 
 
@@ -92,6 +137,8 @@ class BlobStateStore:
         except Exception as exc:
             if self._is_not_found(exc):
                 return None
+            if is_blob_quota_error(exc):
+                raise BlobQuotaExceededError(CLOUD_QUOTA_ERR_MSG) from exc
             raise
 
     def hydrate_data_dir(self, data_dir: Path, force: bool = False) -> bool:
@@ -114,6 +161,8 @@ class BlobStateStore:
         except Exception as exc:
             if self._is_not_found(exc):
                 return False
+            if is_blob_quota_error(exc):
+                raise BlobQuotaExceededError(CLOUD_QUOTA_ERR_MSG) from exc
             raise
 
         tmp_unpack = data_dir.parent / f".unpack_{data_dir.name}"
@@ -137,15 +186,20 @@ class BlobStateStore:
     def save_archive(self, data_dir: Path) -> str | None:
         """Compress `data_dir` JSON tree and overwrite `archive.tar.gz` in Private Blob."""
         archive_bytes = pack_data_dir(data_dir)
-        self._sdk().put_blob(
-            ARCHIVE_BLOB_PATH,
-            archive_bytes,
-            access="private",
-            allow_overwrite=True,
-            content_type="application/gzip",
-            cache_control_max_age=0,
-        )
-        etag = self._head_etag(ARCHIVE_BLOB_PATH)
+        try:
+            self._sdk().put_blob(
+                ARCHIVE_BLOB_PATH,
+                archive_bytes,
+                access="private",
+                allow_overwrite=True,
+                content_type="application/gzip",
+                cache_control_max_age=0,
+            )
+            etag = self._head_etag(ARCHIVE_BLOB_PATH)
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                raise BlobQuotaExceededError(CLOUD_QUOTA_ERR_MSG) from exc
+            raise
         if etag:
             (data_dir / _ETAG_MARKER).write_text(etag, encoding="utf-8")
         return etag
@@ -157,6 +211,8 @@ class BlobStateStore:
         except Exception as exc:
             if self._is_not_found(exc):
                 return None
+            if is_blob_quota_error(exc):
+                raise BlobQuotaExceededError(CLOUD_QUOTA_ERR_MSG) from exc
             raise
         raw = gzip.decompress(res.body).decode("utf-8")
         parsed = json.loads(raw)
@@ -166,14 +222,19 @@ class BlobStateStore:
         """Gzip and overwrite `payload.json.gz` in Private Blob."""
         encoded = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         compressed = gzip.compress(encoded, compresslevel=6)
-        self._sdk().put_blob(
-            PAYLOAD_BLOB_PATH,
-            compressed,
-            access="private",
-            allow_overwrite=True,
-            content_type="application/gzip",
-            cache_control_max_age=0,
-        )
+        try:
+            self._sdk().put_blob(
+                PAYLOAD_BLOB_PATH,
+                compressed,
+                access="private",
+                allow_overwrite=True,
+                content_type="application/gzip",
+                cache_control_max_age=0,
+            )
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                raise BlobQuotaExceededError(CLOUD_QUOTA_ERR_MSG) from exc
+            raise
 
     def get_meta(self) -> dict[str, Any]:
         """Fetch cloud sync metadata JSON (`last_sync_at`, `garmin_history_seeded`, etc.)."""
@@ -182,17 +243,24 @@ class BlobStateStore:
         except Exception as exc:
             if self._is_not_found(exc):
                 return {}
+            if is_blob_quota_error(exc):
+                raise BlobQuotaExceededError(CLOUD_QUOTA_ERR_MSG) from exc
             raise
         parsed = json.loads(res.body.decode("utf-8"))
         return parsed if isinstance(parsed, dict) else {}
 
     def save_meta(self, meta: dict[str, Any]) -> None:
         """Overwrite cloud sync metadata JSON in Private Blob."""
-        self._sdk().put_blob(
-            META_BLOB_PATH,
-            json.dumps(meta, ensure_ascii=False).encode("utf-8"),
-            access="private",
-            allow_overwrite=True,
-            content_type="application/json",
-            cache_control_max_age=0,
-        )
+        try:
+            self._sdk().put_blob(
+                META_BLOB_PATH,
+                json.dumps(meta, ensure_ascii=False).encode("utf-8"),
+                access="private",
+                allow_overwrite=True,
+                content_type="application/json",
+                cache_control_max_age=0,
+            )
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                raise BlobQuotaExceededError(CLOUD_QUOTA_ERR_MSG) from exc
+            raise

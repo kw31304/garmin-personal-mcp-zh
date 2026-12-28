@@ -10,11 +10,13 @@
   function renderHealthPage() {
     const el = document.getElementById("page-health");
     if (!el) return;
-    const g = DATA.garmin;
-    const sl30 = g.sleep.summary_30d;
-    const thisM = g.sleep.this_month;
-    const prevM = g.sleep.prev_month;
-    const rec = g.recovery_30d_summary;
+    const g = DATA.garmin || {};
+    const sleep = g.sleep || {};
+    const sl30 = sleep.summary_30d || null;
+    const thisM = sleep.this_month || {};
+    const prevM = sleep.prev_month || {};
+    const rec = g.recovery_30d_summary || {};
+    const days30 = Array.isArray(g.days_30) ? g.days_30 : [];
     const sleepDiff = (thisM.stats && prevM.stats) ? (thisM.stats.avg_hours - prevM.stats.avg_hours).toFixed(2) : null;
     const stageTotal = sl30 ? (sl30.deep_h + sl30.rem_h + sl30.light_h) : 0;
     const pct = x => stageTotal > 0 ? (x / stageTotal * 100).toFixed(1) : "0";
@@ -97,7 +99,7 @@
               <span class="kpi-ico-chip tint-garmin">✦</span>
               <div class="kpi-label">日均步數與壓力</div>
             </div>
-            <div class="kpi-val">${rec.avg_steps !== null ? rec.avg_steps.toLocaleString() : '<span style="color:var(--muted)">尚無資料</span>'}<span class="kpi-unit">${rec.avg_steps !== null ? "步" : ""}</span></div>
+            <div class="kpi-val">${rec.avg_steps != null ? rec.avg_steps.toLocaleString() : '<span style="color:var(--muted)">尚無資料</span>'}<span class="kpi-unit">${rec.avg_steps != null ? "步" : ""}</span></div>
             <div class="kpi-foot">近 30 天平均壓力：${rec.avg_stress ?? "尚無資料"}</div>
           </div>
         </div>
@@ -106,9 +108,9 @@
           <div class="card">
             <div class="chart-head-row">
               <div class="kpi-label">每晚睡眠時數（近 30 天）</div>
-              <span class="section-sub">${esc(g.range_30d)}</span>
+              <span class="section-sub">${esc(g.range_30d || "—")}</span>
             </div>
-            ${renderBarChart("chart-sleep-h", g.days_30, {
+            ${renderBarChart("chart-sleep-h", days30, {
               valueKey: "sleep_h", labelKey: "label",
               color: d => (d.sleep_h || 0) >= 7 ? "#0d9488" : (d.sleep_h || 0) >= 6 ? "#4f46e5" : "#d97706",
               unit: "小時",
@@ -129,7 +131,7 @@
             <div class="kpi-label">睡眠分數趨勢（近 30 天）</div>
             <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#0284c7"></span>睡眠分數</span></div>
           </div>
-          ${renderLineChart("chart-sleep-score", g.days_30, [{ key: "sleep_score", label: "分數", color: "#0284c7" }], "分")}
+          ${renderLineChart("chart-sleep-score", days30, [{ key: "sleep_score", label: "分數", color: "#0284c7" }], "分")}
         </div>
       </div>
 
@@ -169,7 +171,7 @@
               <div class="chart-head-row">
                 <div class="kpi-label">每日運動負荷 EPOC（近 30 天）</div>
               </div>
-              ${renderBarChart("chart-epoc-30d", g.days_30, {
+              ${renderBarChart("chart-epoc-30d", days30, {
                 valueKey: "epoc", labelKey: "label",
                 height: 156, padL: 36, padR: 12, syncGroup: "hl-recovery",
                 color: d => (d.epoc || 0) >= 200 ? "#e11d48" : (d.epoc || 0) >= 100 ? "#d97706" : "#0284c7",
@@ -182,7 +184,7 @@
                 <div class="kpi-label">7 日滾動累積負荷 EPOC</div>
                 <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#7c3aed"></span>7日負荷</span></div>
               </div>
-              ${renderLineChart("chart-epoc-7d", g.days_30, [{ key: "epoc_7d", label: "7日負荷", color: "#7c3aed" }], "EPOC", {
+              ${renderLineChart("chart-epoc-7d", days30, [{ key: "epoc_7d", label: "7日負荷", color: "#7c3aed" }], "EPOC", {
                 height: 156, padL: 36, padR: 12, slotCenter: true, syncGroup: "hl-recovery",
               })}
             </div>
@@ -195,7 +197,7 @@
                 <span><span class="cat-bar-dot" style="background:#e11d48"></span>靜止心率</span>
               </div>
             </div>
-            ${renderLineChart("chart-hrv", g.days_30, [
+            ${renderLineChart("chart-hrv", days30, [
               { key: "hrv", label: "HRV", color: "#059669" },
               { key: "resting_hr", label: "靜止心率", color: "#e11d48" },
             ], "", { height: 156, padL: 36, padR: 12, slotCenter: true, syncGroup: "hl-recovery" })}
@@ -208,7 +210,7 @@
                 <span><span class="cat-bar-dot" style="background:#d97706"></span>最低</span>
               </div>
             </div>
-            ${renderLineChart("chart-bb", g.days_30, [
+            ${renderLineChart("chart-bb", days30, [
               { key: "bb_high", label: "最高", color: "#0284c7" },
               { key: "bb_low", label: "最低", color: "#d97706" },
             ], "", { height: 156, padL: 36, padR: 12, slotCenter: true, syncGroup: "hl-recovery" })}
@@ -218,7 +220,7 @@
               <div class="kpi-label">每日壓力分數趨勢（近 30 天）</div>
               <div class="chart-series-legend"><span><span class="cat-bar-dot" style="background:#ea580c"></span>平均壓力</span></div>
             </div>
-            ${renderLineChart("chart-stress", g.days_30, [{ key: "stress", label: "壓力", color: "#ea580c" }], "分", {
+            ${renderLineChart("chart-stress", days30, [{ key: "stress", label: "壓力", color: "#ea580c" }], "分", {
               height: 156, padL: 36, padR: 12, slotCenter: true, syncGroup: "hl-recovery",
             })}
           </div>

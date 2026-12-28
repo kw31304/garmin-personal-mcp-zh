@@ -55,6 +55,8 @@
   }
 
   function renderBarChart(containerId, items, opts) {
+    const list = Array.isArray(items) ? items : [];
+    if (!list.length) return `<div class="empty-note">尚無資料</div>`;
     const { valueKey, labelKey, color, unit, tipFormatter } = opts;
     const W = 560;
     const H = Number(opts?.height || 200);
@@ -63,9 +65,9 @@
     const padT = 16, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
     const syncAttr = opts?.syncGroup ? ` data-sync-group="${esc(opts.syncGroup)}"` : "";
-    const vals = items.map(d => Number(d[valueKey] || 0));
+    const vals = list.map(d => Number(d[valueKey] || 0));
     const maxVal = Math.max(...vals, 1);
-    const bw = cw / Math.max(items.length, 1);
+    const bw = cw / Math.max(list.length, 1);
     const barW = Math.max(5, Math.min(24, bw * 0.58));
     const barRx = Math.min(6, barW / 2);
 
@@ -76,14 +78,14 @@
              `<text x="${padL - 6}" y="${y + 3}" text-anchor="end" fill="var(--muted)" font-size="10">${v}</text>`;
     }).join("");
 
-    const bars = items.map((d, i) => {
+    const bars = list.map((d, i) => {
       const v = Number(d[valueKey] || 0);
       const bh = (v / maxVal) * ch;
       const cx = padL + i * bw + bw / 2;
       const x = padL + i * bw + (bw - barW) / 2;
       const y = padT + ch - bh;
       const fill = typeof color === "function" ? color(d) : color;
-      const showLbl = items.length <= 14 || i % Math.ceil(items.length / 7) === 0 || i === items.length - 1;
+      const showLbl = list.length <= 14 || i % Math.ceil(list.length / 7) === 0 || i === list.length - 1;
       const tip = esc(tipFormatter ? tipFormatter(d) : `${d[labelKey]}：${v} ${unit}`);
       return `<g class="svg-pt" data-idx="${i}" data-x="${cx.toFixed(1)}" data-date="${esc(d.date || "")}" data-tip="${tip}">` +
              `<rect x="${(padL + i * bw).toFixed(1)}" y="${padT}" width="${bw.toFixed(1)}" height="${ch}" fill="transparent" />` +
@@ -92,10 +94,10 @@
              `</g>`;
     }).join("");
 
-    const defaultTip = buildSeriesAvgText(items, [{ key: valueKey, label: "" }], unit, opts);
+    const defaultTip = buildSeriesAvgText(list, [{ key: valueKey, label: "" }], unit, opts);
 
     return `<div class="chart-wrap" id="${containerId}"${syncAttr} data-default-tip="${esc(defaultTip)}">
-      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="bar" data-slot-center="1" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
+      <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="bar" data-slot-center="1" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${list.length}">
         ${gridLines}
         <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
         ${bars}
@@ -105,6 +107,9 @@
   }
 
   function renderLineChart(containerId, items, seriesList, unit, opts) {
+    const list = Array.isArray(items) ? items : [];
+    const sList = Array.isArray(seriesList) ? seriesList : [];
+    if (!list.length || !sList.length) return `<div class="empty-note">尚無資料</div>`;
     const W = 560;
     const H = Number(opts?.height || 200);
     const padL = Number(opts?.padL ?? 36);
@@ -118,7 +123,7 @@
       ? { value: Number(opts.targetLine.value), label: opts.targetLine.label || "目標", color: opts.targetLine.color || "#10b981" }
       : null;
     const allVals = [];
-    items.forEach(d => seriesList.forEach(s => {
+    list.forEach(d => sList.forEach(s => {
       if (d[s.key] !== null && d[s.key] !== undefined) allVals.push(Number(d[s.key]));
     }));
     if (tl) allVals.push(tl.value);

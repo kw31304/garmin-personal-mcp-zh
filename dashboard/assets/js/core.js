@@ -405,8 +405,22 @@
     const updatedAt = DATA.generated_at || (DATA.completeness && DATA.completeness.checked_at) || "—";
     const metaEl = document.getElementById("meta-line");
     if (metaEl) {
-      metaEl.textContent = `最後更新：${updatedAt}`;
+      metaEl.textContent = DATA.cloud_error ? "雲端儲存暫停（僅供檢視）" : `最後更新：${updatedAt}`;
     }
+    const existing = document.getElementById("cloud-alert-banner");
+    const errText = DATA.cloud_error ? String(DATA.cloud_error) : "";
+    if (!errText) {
+      existing?.remove?.();
+      return;
+    }
+    const host = document.querySelector(".glass-stage") || document.querySelector(".wrap");
+    if (!host) return;
+    const banner = existing || document.createElement("div");
+    banner.id = "cloud-alert-banner";
+    banner.className = "cloud-alert-banner";
+    banner.setAttribute("role", "status");
+    banner.textContent = errText;
+    if (!existing) host.insertBefore(banner, host.querySelector("main") || null);
   }
 
   function initBottomDockGuard() {

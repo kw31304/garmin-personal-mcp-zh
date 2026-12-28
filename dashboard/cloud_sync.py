@@ -12,7 +12,13 @@ from pathlib import Path
 from typing import Any, Callable
 
 from auto_sync import _adaptive_pause
-from blob_store import BlobStateStore, blob_configured
+from blob_store import (
+    BlobQuotaExceededError,
+    BlobStateStore,
+    blob_configured,
+    compute_data_tree_hash,
+    is_blob_quota_error,
+)
 from completeness import audit_garmin_raw, compute_completeness
 from garmin_personal_mcp.config import get_data_dir, write_json
 from garmin_personal_mcp.garmin_client import (
@@ -35,9 +41,44 @@ _WARM_CACHE: dict[str, Any] = {
     "meta": None,
     "checked_at": 0.0,
 }
-_WARM_TTL_SEC = 20.0
+_WARM_TTL_SEC = 120.0
 _LOCAL_META: dict[str, Any] = {}
 _LOCAL_PAYLOAD_CACHE: dict[str, Any] = {"data": None}
+
+
+def _canonical_payload_hash(payload: dict[str, Any]) -> str:
+    """Hash dashboard payload while ignoring volatile runtime timestamps and rate-limit snapshots."""
+    snap = dict(payload or {})
+    snap.pop("generated_at", None)
+    snap.pop("google_maps_api_key", None)
+    snap.pop("cloud_error", None)
+    comp = snap.get("completeness")
+    if isinstance(comp, dict):
+        c_copy = dict(comp)
+        c_copy.pop("checked_at", None)
+        sc = c_copy.get("strava")
+        if isinstance(sc, dict):
+            s_copy = dict(sc)
+            s_copy.pop("rate_limit", None)
+            c_copy["strava"] = s_copy
+        snap["completeness"] = c_copy
+    raw = json.dumps(snap, ensure_ascii=False, sort_keys=True, default=str).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _fallback_payload_on_blob_error(data_dir: Path, err_msg: str) -> dict[str, Any]:
+    """Return local cached data if present, else a safe empty structure tagged with cloud_error."""
+    has_local = (data_dir / "strava").is_dir() or (data_dir / "garmin").is_dir()
+    if has_local:
+        try:
+            base = build_dashboard_payload(data_dir=data_dir)
+        except Exception:
+            base = {"generated_at": "", "strava": {}, "garmin": {}, "completeness": {}}
+    else:
+        base = {"generated_at": "", "strava": {}, "garmin": {}, "completeness": {}}
+    out = inject_live_runtime_fields(base)
+    out["cloud_error"] = err_msg
+    return out
 
 
 def get_store() -> BlobStateStore:
@@ -62,7 +103,19 @@ def read_cloud_meta(store: BlobStateStore, is_blob_fn: Callable[[], bool] = blob
             now = time.monotonic()
             if _WARM_CACHE["meta"] is not None and (now - _WARM_CACHE["checked_at"]) < _WARM_TTL_SEC:
                 return dict(_WARM_CACHE["meta"])
-        meta = store.get_meta()
+        try:
+            meta = store.get_meta()
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                with _WARM_LOCK:
+                    fallback = dict(_WARM_CACHE["meta"] or {})
+                    fallback["cloud_error"] = str(exc)
+                    _WARM_CACHE["meta"] = fallback
+                    _WARM_CACHE["checked_at"] = time.monotonic()
+                    return dict(fallback)
+            raise
+        if not isinstance(meta, dict):
+            meta = {}
         with _WARM_LOCK:
             _WARM_CACHE["meta"] = meta
         return dict(meta)
@@ -130,45 +183,65 @@ def load_or_init_payload(
             if _WARM_CACHE["payload"] is not None and (now - _WARM_CACHE["checked_at"]) < _WARM_TTL_SEC:
                 return _WARM_CACHE["payload"]
 
-        remote_etag = store._head_etag("garmin-strava/payload.json.gz")
-        with _WARM_LOCK:
-            if (
-                remote_etag is not None
-                and _WARM_CACHE["payload"] is not None
-                and _WARM_CACHE["etag"] == remote_etag
-            ):
-                _WARM_CACHE["checked_at"] = time.monotonic()
-                return _WARM_CACHE["payload"]
+        try:
+            remote_etag = store._head_etag("garmin-strava/payload.json.gz")
+            with _WARM_LOCK:
+                if (
+                    remote_etag is not None
+                    and _WARM_CACHE["payload"] is not None
+                    and _WARM_CACHE["etag"] == remote_etag
+                ):
+                    _WARM_CACHE["checked_at"] = time.monotonic()
+                    return _WARM_CACHE["payload"]
 
-        cached = store.get_payload()
-        if cached is not None:
-            cached, upgraded_etag = upgrade_payload_if_needed(data_dir, store, cached)
-            if upgraded_etag is not None:
-                remote_etag = upgraded_etag
-            out = inject_live_runtime_fields(cached)
-            raw_js, js_etag = build_data_js_entry(out)
+            cached = store.get_payload()
+            if cached is not None:
+                cached, upgraded_etag = upgrade_payload_if_needed(data_dir, store, cached)
+                if upgraded_etag is not None:
+                    remote_etag = upgraded_etag
+                out = inject_live_runtime_fields(cached)
+                raw_js, js_etag = build_data_js_entry(out)
+                with _WARM_LOCK:
+                    _WARM_CACHE.update({
+                        "etag": remote_etag,
+                        "payload": out,
+                        "data_js_bytes": raw_js,
+                        "data_js_etag": js_etag,
+                        "checked_at": time.monotonic(),
+                    })
+                return out
+
+            store.hydrate_data_dir(data_dir)
+            payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+            raw_js, js_etag = build_data_js_entry(payload)
             with _WARM_LOCK:
                 _WARM_CACHE.update({
-                    "etag": remote_etag,
-                    "payload": out,
+                    "etag": None,
+                    "payload": payload,
                     "data_js_bytes": raw_js,
                     "data_js_etag": js_etag,
                     "checked_at": time.monotonic(),
                 })
-            return out
-
-        store.hydrate_data_dir(data_dir)
-        payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
-        raw_js, js_etag = build_data_js_entry(payload)
-        with _WARM_LOCK:
-            _WARM_CACHE.update({
-                "etag": None,
-                "payload": payload,
-                "data_js_bytes": raw_js,
-                "data_js_etag": js_etag,
-                "checked_at": time.monotonic(),
-            })
-        return payload
+            return payload
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                with _WARM_LOCK:
+                    existing = _WARM_CACHE.get("payload")
+                    if existing is not None:
+                        _WARM_CACHE["checked_at"] = time.monotonic()
+                        return existing
+                fallback = _fallback_payload_on_blob_error(data_dir, str(exc))
+                raw_js, js_etag = build_data_js_entry(fallback)
+                with _WARM_LOCK:
+                    _WARM_CACHE.update({
+                        "etag": None,
+                        "payload": fallback,
+                        "data_js_bytes": raw_js,
+                        "data_js_etag": js_etag,
+                        "checked_at": time.monotonic(),
+                    })
+                return fallback
+            raise
 
     if _LOCAL_PAYLOAD_CACHE["data"] is None:
         _LOCAL_PAYLOAD_CACHE["data"] = build_dashboard_payload(data_dir=data_dir)
@@ -181,11 +254,26 @@ def persist_all(
     payload: dict[str, Any],
     meta: dict[str, Any],
     is_blob_fn: Callable[[], bool] = blob_configured,
+    force_archive: bool = False,
+    force_payload: bool = False,
 ) -> None:
     if is_blob_fn():
-        store.save_archive(data_dir)
-        store.save_payload(payload)
-        store.save_meta(meta)
+        new_meta = dict(meta) if isinstance(meta, dict) else {}
+        new_meta.pop("cloud_error", None)
+        tree_hash = compute_data_tree_hash(data_dir)
+        payload_hash = _canonical_payload_hash(payload)
+        prev_tree_hash = new_meta.get("archive_hash")
+        prev_payload_hash = new_meta.get("payload_hash")
+
+        if force_archive or not prev_tree_hash or tree_hash != prev_tree_hash:
+            store.save_archive(data_dir)
+            new_meta["archive_hash"] = tree_hash
+
+        if force_payload or not prev_payload_hash or payload_hash != prev_payload_hash:
+            store.save_payload(payload)
+            new_meta["payload_hash"] = payload_hash
+
+        store.save_meta(new_meta)
         live_payload = inject_live_runtime_fields(payload)
         raw_js, js_etag = build_data_js_entry(live_payload)
         remote_etag = store._head_etag("garmin-strava/payload.json.gz")
@@ -195,7 +283,7 @@ def persist_all(
                 "payload": live_payload,
                 "data_js_bytes": raw_js,
                 "data_js_etag": js_etag,
-                "meta": dict(meta),
+                "meta": dict(new_meta),
                 "checked_at": time.monotonic(),
             })
     else:
@@ -248,7 +336,7 @@ def build_cloud_auto_sync(comp: dict[str, Any], meta: dict[str, Any]) -> dict[st
         "cloud_mode": True,
         "state": state,
         "phase": (
-            f"雲端自動排程接力中（尚缺 Strava {pending} 筆／Garmin {garmin_daily_missing} 天，Vercel 每 15 分鐘執行一次）"
+            f"雲端自動排程接力中（尚缺 Strava {pending} 筆／Garmin {garmin_daily_missing} 天，Vercel 每 2 小時執行一次）"
             if state == "waiting_window"
             else ("雲端資料已同步至最新狀態" if state == "completed" else "待命中")
         ),
@@ -271,6 +359,12 @@ def run_cloud_sync_step(
         if is_blob_fn():
             store.hydrate_data_dir(data_dir)
         meta = read_cloud_meta(store, is_blob_fn)
+        prev_payload = load_or_init_payload(data_dir, store, is_blob_fn)
+        prev_payload_hash = meta.get("payload_hash") or (
+            _canonical_payload_hash(prev_payload)
+            if (prev_payload.get("strava") or prev_payload.get("garmin"))
+            else ""
+        )
         comp_before = compute_completeness(data_dir)
         history_seeded = bool(meta.get("garmin_history_seeded", False))
         garmin_days = 14 if history_seeded else 1460
@@ -362,15 +456,29 @@ def run_cloud_sync_step(
         pending_after = int(sc_after.get("details_missing") or 0)
         daily_missing_after = int(gc_after.get("daily_details_missing") or 0)
 
-        payload_existing = load_or_init_payload(data_dir, store, is_blob_fn) if not any_changed else None
-        needs_geo_backfill = (
-            payload_existing is not None
-            and (payload_existing.get("strava") or {}).get("geo_enriched") != 2
-        )
-        payload = (
-            inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
-            if (payload_existing is None or needs_geo_backfill)
-            else payload_existing
+        needs_geo_backfill = (prev_payload.get("strava") or {}).get("geo_enriched") != 2
+        has_prev_data = bool(prev_payload.get("strava") or prev_payload.get("garmin"))
+        if any_changed or needs_geo_backfill or not has_prev_data:
+            payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+        else:
+            payload = prev_payload
+
+        new_payload_hash = _canonical_payload_hash(payload)
+        payload_data_changed = (not prev_payload_hash) or (new_payload_hash != prev_payload_hash)
+        hard_activity_change = any([
+            int(garmin_res.get("repaired_chunks") or 0),
+            int(garmin_recent.get("daily_details_fetched") or 0),
+            int(garmin_recent.get("activities_fetched_new") or 0),
+            new_acts,
+            changed_acts,
+            fetched_details,
+        ])
+        should_persist_blob = bool(
+            payload_data_changed
+            or hard_activity_change
+            or needs_geo_backfill
+            or not is_blob_fn()
+            or (store.get_payload() is None if is_blob_fn() else False)
         )
 
         now_str = datetime.now(timezone.utc).astimezone().strftime("%Y-%m-%d %H:%M:%S")
@@ -384,26 +492,45 @@ def run_cloud_sync_step(
             "garmin_history_seeded": history_seeded,
             "garmin_partial": garmin_partial or daily_missing_after > 0,
             "pending_details": pending_after,
+            "archive_hash": meta.get("archive_hash"),
+            "payload_hash": new_payload_hash if should_persist_blob else meta.get("payload_hash"),
             "logs": (prev_logs + [log_entry])[-12:],
         }
 
-        if any_changed or needs_geo_backfill or not is_blob_fn() or store.get_payload() is None:
-            persist_all(data_dir, store, payload, new_meta, is_blob_fn)
-        else:
+        state_changed = (
+            new_meta["garmin_history_seeded"] != meta.get("garmin_history_seeded")
+            or new_meta["garmin_partial"] != meta.get("garmin_partial")
+            or new_meta["pending_details"] != meta.get("pending_details")
+        )
+
+        if should_persist_blob:
+            persist_all(
+                data_dir,
+                store,
+                payload,
+                new_meta,
+                is_blob_fn,
+                force_archive=hard_activity_change or not meta.get("archive_hash"),
+                force_payload=payload_data_changed or needs_geo_backfill,
+            )
+        elif reason == "manual" or state_changed or not is_blob_fn():
             write_cloud_meta(store, new_meta, is_blob_fn)
+        elif is_blob_fn():
+            with _WARM_LOCK:
+                _WARM_CACHE["meta"] = dict(new_meta)
 
         needs_more = pending_after > 0 or garmin_partial or daily_missing_after > 0 or strava_rate_hit or not bool(sc_after.get("full_history_synced", False))
         auto_sync = build_cloud_auto_sync(comp_after, new_meta)
         msg = (
             f"雲端本批同步完成（Strava +{fetched_details} 筆、Garmin +{garmin_recent.get('daily_details_fetched', 0)} 天）；"
-            f"尚有 {pending_after} 筆 Strava 與 {daily_missing_after} 天 Garmin，將由 Vercel 每 15 分鐘排程自動接力補齊。"
+            f"尚有 {pending_after} 筆 Strava 與 {daily_missing_after} 天 Garmin，將由 Vercel 每 2 小時排程自動接力補齊。"
             if needs_more
             else f"雲端一鍵同步完成！Garmin 健康與 Strava 全部 {sc_after.get('cached_activities', 0)} 筆活動已達最新完整狀態。"
         )
         return {
             "ok": True,
             "mode": "scheduled" if needs_more else "done",
-            "rebuilt": any_changed,
+            "rebuilt": should_persist_blob,
             "cloud_mode": True,
             "auto_sync": auto_sync,
             "payload": payload,

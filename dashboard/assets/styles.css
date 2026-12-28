@@ -538,6 +538,23 @@ img.ico-raw {
   border: 1px solid var(--stage-border);
   box-shadow: var(--stage-shadow);
 }
+.cloud-alert-banner {
+  margin: 0 auto 14px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: rgba(245, 158, 11, 0.16);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  color: var(--text-strong);
+  font-size: 0.84rem;
+  font-weight: 500;
+  line-height: 1.5;
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+[data-theme="dark"] .cloud-alert-banner {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.36);
+}
 /* ---------------- 頁面標頭、吸頂子分頁切換列與手機底部 Dock ---------------- */
 .page-head {
   display: flex;

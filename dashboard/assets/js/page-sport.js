@@ -210,18 +210,18 @@
     if (!el) return;
     loadHistoryState();
     document.querySelectorAll?.("body > #starred-mgr-panel").forEach(n => n.remove?.());
-    const s = DATA.strava;
+    const s = DATA.strava || {};
     const rh = s.ride_highlights;
 
-    const rideCardsHtml = rh ? `
+    const rideCardsHtml = (rh && rh.longest_ride && rh.biggest_climb) ? `
       <div class="grid-4">
         <div class="card">
           <div class="kpi-head">
             <span class="kpi-ico-chip tint-strava">${ico("bike")}</span>
             <div class="kpi-label">生涯騎乘總計</div>
           </div>
-          <div class="kpi-val">${rh.total_km.toLocaleString()}<span class="kpi-unit">km</span></div>
-          <div class="kpi-foot">${rh.total_count} 次 · ${rh.total_hours.toLocaleString()} 小時 · 爬升 ${rh.total_elevation_m.toLocaleString()} m</div>
+          <div class="kpi-val">${Number(rh.total_km || 0).toLocaleString()}<span class="kpi-unit">km</span></div>
+          <div class="kpi-foot">${rh.total_count || 0} 次 · ${Number(rh.total_hours || 0).toLocaleString()} 小時 · 爬升 ${Number(rh.total_elevation_m || 0).toLocaleString()} m</div>
         </div>
         <div class="card">
           <div class="kpi-head">
@@ -249,16 +249,18 @@
         </div>
       </div>` : `<div class="card empty-note">尚無資料</div>`;
 
-    const pbHtml = s.run_pbs.map(p => `
+    const runPbs = Array.isArray(s.run_pbs) ? s.run_pbs : [];
+    const pbHtml = runPbs.length ? runPbs.map(p => `
       <div class="card">
         <div class="kpi-label">${esc(p.label)}（整場成績）</div>
         <div class="kpi-val">${p.best ? esc(p.best.moving_time) : '<span style="color:var(--muted);font-size:1rem">尚無資料</span>'}</div>
         <div class="kpi-foot">${p.best ? `${actLink(p.best, p.best.date)}${fitLink(p.best)} · ${p.best.distance_km} km · ${esc(p.best.avg_pace_per_km || "")}/km` : "未有該距離區間整場跑步紀錄"}</div>
-      </div>`).join("");
+      </div>`).join("") : `<div class="card empty-note">尚無資料</div>`;
 
-    const share = s.sport_share_90d;
-    const shareTotalHrs = Math.round(share.items.reduce((acc, it) => acc + Number(it.hours || 0), 0) * 10) / 10;
-    const shareDonutItems = share.items.map(it => ({
+    const share = s.sport_share_90d || { range: "", items: [] };
+    const shareItems = Array.isArray(share.items) ? share.items : [];
+    const shareTotalHrs = Math.round(shareItems.reduce((acc, it) => acc + Number(it.hours || 0), 0) * 10) / 10;
+    const shareDonutItems = shareItems.map(it => ({
       label: it.type,
       pct: it.pct,
       color: sportColor(it.type),
@@ -274,19 +276,20 @@
 
     const rawStarredSegs = Array.isArray(s.starred_segments) ? s.starred_segments : [];
 
-    const sportRecRows = s.sport_records.map(r => `
+    const sportRecords = Array.isArray(s.sport_records) ? s.sport_records : [];
+    const sportRecRows = sportRecords.length ? sportRecords.map(r => `
       <tr>
         <td><span class="badge">${esc(r.type)}</span></td>
         <td class="num">${r.count}</td>
         <td class="num">${r.hours} hr</td>
-        <td class="num">${r.km.toLocaleString()} km</td>
-        <td class="num">${r.elevation_m.toLocaleString()} m</td>
-        <td class="num">${actLink(r.longest_dist, `${r.longest_dist.distance_km} km`)}${fitLink(r.longest_dist)}</td>
-      </tr>`).join("");
+        <td class="num">${Number(r.km || 0).toLocaleString()} km</td>
+        <td class="num">${Number(r.elevation_m || 0).toLocaleString()} m</td>
+        <td class="num">${r.longest_dist ? `${actLink(r.longest_dist, `${r.longest_dist.distance_km} km`)}${fitLink(r.longest_dist)}` : "—"}</td>
+      </tr>`).join("") : `<tr><td colspan="6" class="empty-note">尚無資料</td></tr>`;
 
     el.innerHTML = `
       <div id="sub-sp-overview" class="subpanel active">
-        <div class="section-title">近況運動量<span class="section-sub">已同步 ${s.total_activities} 筆活動（${esc(s.earliest_date)} ~ ${esc(s.latest_date)}）· 左右滑動卡片切換週／月／年</span></div>
+        <div class="section-title">近況運動量<span class="section-sub">已同步 ${s.total_activities ?? 0} 筆活動（${esc(s.earliest_date || "—")} ~ ${esc(s.latest_date || "—")}）· 左右滑動卡片切換週／月／年</span></div>
         <div class="grid-3" id="sp-overview-windows"></div>
         <div class="section-title">騎乘里程碑<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
         ${rideCardsHtml}
@@ -299,7 +302,7 @@
               <div class="kpi-label">每週總運動時數（近 12 週）</div>
               <span class="section-sub">單位：小時</span>
             </div>
-            ${renderBarChart("chart-weekly", s.weekly_12, {
+            ${renderBarChart("chart-weekly", s.weekly_12 || [], {
               valueKey: "hours", labelKey: "label", color: "#0d9488", unit: "小時",
               tipFormatter: d => `${d.week_start} 週：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
             })}
@@ -307,9 +310,9 @@
           <div class="card">
             <div class="chart-head-row">
               <div class="kpi-label">近 90 天運動種類占比</div>
-              <span class="section-sub">${esc(share.range)}</span>
+              <span class="section-sub">${esc(share.range || "—")}</span>
             </div>
-            ${renderDonutBreakdown("donut-sport-90d", shareDonutItems, "近 90 天總計", `${shareTotalHrs}h`, `${share.items.reduce((a, b) => a + b.count, 0)} 次活動`)}
+            ${renderDonutBreakdown("donut-sport-90d", shareDonutItems, "近 90 天總計", `${shareTotalHrs}h`, `${shareItems.reduce((a, b) => a + Number(b.count || 0), 0)} 次活動`)}
           </div>
         </div>
         <div class="${(DATA.garmin && DATA.garmin.epoc_summary) ? "grid-2" : ""}" style="margin-top:16px">
@@ -318,7 +321,7 @@
               <div class="kpi-label">每月總運動時數（近 12 個月）</div>
               <span class="section-sub">單位：小時</span>
             </div>
-            ${renderBarChart("chart-monthly", s.monthly_12, {
+            ${renderBarChart("chart-monthly", s.monthly_12 || [], {
               valueKey: "hours", labelKey: "label", color: "#ea580c", unit: "小時",
               tipFormatter: d => `${d.month}：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
             })}

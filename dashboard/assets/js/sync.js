@@ -86,6 +86,14 @@
       CLOUD_MODE = Boolean(j && j.cloud_mode);
       if (j && j.completeness) DATA.completeness = j.completeness;
       if (j && j.auto_sync) AUTO_SYNC = j.auto_sync;
+      if (j && j.cloud_error) {
+        DATA.cloud_error = j.cloud_error;
+        if (!SYNC_LOG) SYNC_LOG = j.cloud_error;
+        renderMeta();
+      } else if (j && "cloud_error" in j && !j.cloud_error && DATA.cloud_error) {
+        delete DATA.cloud_error;
+        renderMeta();
+      }
     } catch (_) {
       SERVER_LIVE = false;
     }
@@ -169,7 +177,7 @@
       statusBadge = `<span class="badge badge-strava">同步中</span>`;
     } else if (as.state === "waiting_window") {
       statusBadge = CLOUD_MODE
-        ? `<span class="badge badge-amber">雲端 15 分鐘排程接力中</span>`
+        ? `<span class="badge badge-amber">雲端排程定時接力中</span>`
         : `<span class="badge badge-amber">排程倒數（${fmtSec(as.wait_seconds_remaining)}）</span>`;
     } else if (as.state === "completed") {
       statusBadge = `<span class="badge badge-green">全部同步完成</span>`;

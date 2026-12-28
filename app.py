@@ -18,7 +18,7 @@ for _p in (str(_DASH_DIR), str(_SRC_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
-from blob_store import BlobStateStore, blob_configured
+from blob_store import BlobStateStore, blob_configured, is_blob_quota_error
 from cloud_auth import (
     ALLOWED_PAGES,
     COOKIE_NAME,
@@ -186,12 +186,18 @@ def api_status(request: Request):
     payload = _load_or_init_payload(data_dir, store)
     meta = read_cloud_meta(store, blob_configured)
     comp = payload.get("completeness") or {}
+    cloud_error = payload.get("cloud_error") or meta.get("cloud_error") or ""
+    auto_sync = build_cloud_auto_sync(comp, meta)
+    if cloud_error:
+        auto_sync["state"] = "error"
+        auto_sync["phase"] = cloud_error
     return JSONResponse({
         "ok": True,
         "server_mode": True,
         "cloud_mode": True,
+        "cloud_error": cloud_error or None,
         "completeness": comp,
-        "auto_sync": build_cloud_auto_sync(comp, meta),
+        "auto_sync": auto_sync,
     })
 
 
@@ -214,12 +220,17 @@ async def api_starred_prefs(request: Request):
     data_dir = cloud_data_dir(blob_configured)
     store = get_store()
     with _SYNC_LOCK:
-        if blob_configured():
-            store.hydrate_data_dir(data_dir)
-        saved = save_starred_prefs(data_dir, raw_prefs)
-        payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
-        meta = read_cloud_meta(store, blob_configured)
-        persist_all(data_dir, store, payload, meta, blob_configured)
+        try:
+            if blob_configured():
+                store.hydrate_data_dir(data_dir)
+            saved = save_starred_prefs(data_dir, raw_prefs)
+            payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+            meta = read_cloud_meta(store, blob_configured)
+            persist_all(data_dir, store, payload, meta, blob_configured)
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
+            raise
     return JSONResponse({
         "ok": True,
         "prefs": saved,
@@ -240,12 +251,17 @@ async def api_import_omron(request: Request):
     data_dir = cloud_data_dir(blob_configured)
     store = get_store()
     with _SYNC_LOCK:
-        if blob_configured():
-            store.hydrate_data_dir(data_dir)
-        merged = merge_omron_records(data_dir, parsed)
-        payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
-        meta = read_cloud_meta(store, blob_configured)
-        persist_all(data_dir, store, payload, meta, blob_configured)
+        try:
+            if blob_configured():
+                store.hydrate_data_dir(data_dir)
+            merged = merge_omron_records(data_dir, parsed)
+            payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+            meta = read_cloud_meta(store, blob_configured)
+            persist_all(data_dir, store, payload, meta, blob_configured)
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
+            raise
     return JSONResponse({
         "ok": True,
         "added": merged["added"],
@@ -265,12 +281,17 @@ async def api_body_target_weight(request: Request):
     data_dir = cloud_data_dir(blob_configured)
     store = get_store()
     with _SYNC_LOCK:
-        if blob_configured():
-            store.hydrate_data_dir(data_dir)
-        saved = save_target_weight(data_dir, raw_tw)
-        payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
-        meta = read_cloud_meta(store, blob_configured)
-        persist_all(data_dir, store, payload, meta, blob_configured)
+        try:
+            if blob_configured():
+                store.hydrate_data_dir(data_dir)
+            saved = save_target_weight(data_dir, raw_tw)
+            payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+            meta = read_cloud_meta(store, blob_configured)
+            persist_all(data_dir, store, payload, meta, blob_configured)
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
+            raise
     return JSONResponse({
         "ok": True,
         "target_weight_kg": saved,
@@ -286,8 +307,13 @@ def api_compare_remote(request: Request):
     data_dir = cloud_data_dir(blob_configured)
     store = get_store()
     with _SYNC_LOCK:
-        if blob_configured():
-            store.hydrate_data_dir(data_dir)
+        try:
+            if blob_configured():
+                store.hydrate_data_dir(data_dir)
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
+            raise
         remote = compare_with_remote(data_dir)
         comp = compute_completeness(data_dir)
     return JSONResponse({
@@ -305,6 +331,8 @@ def api_sync_smart(request: Request):
     try:
         return JSONResponse(_run_cloud_sync_step(reason="manual"))
     except Exception as exc:
+        if is_blob_quota_error(exc):
+            return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
 
 
@@ -315,7 +343,7 @@ def api_auto_sync_stop(request: Request):
     return JSONResponse({
         "ok": True,
         "cloud_mode": True,
-        "message": "雲端模式由 Vercel 每 15 分鐘排程接力，無需手動停止背景執行緒。",
+        "message": "雲端模式由 Vercel 每 2 小時排程接力，無需手動停止背景執行緒。",
     })
 
 
@@ -331,6 +359,8 @@ def api_cron_sync(request: Request):
         res = _run_cloud_sync_step(reason="schedule")
         return JSONResponse({"ok": True, "mode": res["mode"], "message": res["message"]})
     except Exception as exc:
+        if is_blob_quota_error(exc):
+            return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
         return JSONResponse({"ok": False, "error": str(exc)}, status_code=500)
 
 

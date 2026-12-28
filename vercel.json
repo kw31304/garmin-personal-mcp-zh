@@ -8,7 +8,7 @@
   },
   "schedules": {
     "auto-sync": {
-      "schedule": "*/15 * * * *",
+      "schedule": "0 */2 * * *",
       "path": "/api/cron/sync",
       "requestMethod": "GET"
     }

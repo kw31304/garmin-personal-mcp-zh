@@ -1234,6 +1234,130 @@ class VercelCloudTests(unittest.TestCase):
                 self.assertEqual(r3.status_code, 200)
                 self.assertEqual(r3.json()["payload"]["garmin"]["body_comp"]["target_weight_kg"], 68.5)
 
+    def test_cloud_blob_quota_403_degrades_gracefully(self):
+        import os
+        import sys
+        from fastapi.testclient import TestClient
+
+        root_dir = Path(__file__).resolve().parents[1]
+        if str(root_dir) not in sys.path:
+            sys.path.insert(0, str(root_dir))
+        import app as cloud_app
+        import cloud_sync
+
+        class BlobAccessError(Exception):
+            pass
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            fake_store = MagicMock()
+            fake_store._head_etag.side_effect = BlobAccessError("Vercel Blob: Blob request failed with HTTP 403")
+            fake_store.get_payload.side_effect = BlobAccessError("Vercel Blob: Blob request failed with HTTP 403")
+            fake_store.get_meta.side_effect = BlobAccessError("Vercel Blob: Blob request failed with HTTP 403")
+            fake_store.hydrate_data_dir.side_effect = BlobAccessError("Vercel Blob: Blob request failed with HTTP 403")
+
+            with cloud_app._WARM_LOCK:
+                cloud_app._WARM_CACHE.update({
+                    "etag": None,
+                    "payload": None,
+                    "data_js_bytes": None,
+                    "data_js_etag": None,
+                    "meta": None,
+                    "checked_at": 0.0,
+                })
+
+            with patch.dict(os.environ, {"DASHBOARD_PASSCODE": "pw123", "BLOB_READ_WRITE_TOKEN": "tok"}), patch.object(
+                cloud_app, "get_store", return_value=fake_store
+            ), patch.object(cloud_sync, "get_store", return_value=fake_store), patch.object(
+                cloud_app, "cloud_data_dir", return_value=data_dir
+            ), patch.object(cloud_sync, "cloud_data_dir", return_value=data_dir):
+                client = TestClient(cloud_app.app)
+                client.post("/login", data={"passcode": "pw123", "next": "/index.html"})
+
+                r_js = client.get("/assets/data.js")
+                self.assertEqual(r_js.status_code, 200)
+                self.assertIn("window.DASHBOARD_DATA =", r_js.text)
+                self.assertIn("cloud_error", r_js.text)
+
+                r_st = client.get("/api/status")
+                self.assertEqual(r_st.status_code, 200)
+                st_json = r_st.json()
+                self.assertTrue(st_json["ok"])
+                self.assertTrue(st_json["cloud_error"])
+                self.assertEqual(st_json["auto_sync"]["state"], "error")
+
+                r_sync = client.post("/api/sync/smart")
+                self.assertEqual(r_sync.status_code, 503)
+                self.assertFalse(r_sync.json()["ok"])
+                self.assertTrue(r_sync.json()["cloud_error"])
+
+    def test_cloud_cron_sync_skips_blob_writes_when_data_unchanged(self):
+        import json
+        import sys
+        import time
+
+        root_dir = Path(__file__).resolve().parents[1]
+        dash_dir = root_dir / "dashboard"
+        for p in (str(root_dir), str(dash_dir)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        import blob_store
+        import cloud_sync
+        import generate_dashboard
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            (data_dir / "strava").mkdir(parents=True, exist_ok=True)
+            (data_dir / "strava" / "activities_index.json").write_text(
+                json.dumps({"activities": {}, "full_history_synced": True, "last_synced_at": time.time()}),
+                encoding="utf-8",
+            )
+            payload = generate_dashboard.build_dashboard_payload(data_dir=data_dir)
+            tree_hash = blob_store.compute_data_tree_hash(data_dir)
+            payload_hash = cloud_sync._canonical_payload_hash(payload)
+            meta = {
+                "last_sync_at": "2026-12-28 10:00:00",
+                "garmin_history_seeded": True,
+                "garmin_partial": False,
+                "pending_details": 0,
+                "archive_hash": tree_hash,
+                "payload_hash": payload_hash,
+                "logs": [],
+            }
+
+            fake_store = MagicMock()
+            fake_store.hydrate_data_dir.return_value = False
+            fake_store._head_etag.return_value = "etag-1"
+            fake_store.get_payload.return_value = payload
+            fake_store.get_meta.return_value = dict(meta)
+
+            with cloud_sync._WARM_LOCK:
+                cloud_sync._WARM_CACHE.update({
+                    "etag": None,
+                    "payload": None,
+                    "data_js_bytes": None,
+                    "data_js_etag": None,
+                    "meta": None,
+                    "checked_at": 0.0,
+                })
+
+            with patch.object(cloud_sync, "get_store", return_value=fake_store), patch.object(
+                cloud_sync, "cloud_data_dir", return_value=data_dir
+            ), patch.object(cloud_sync, "repair_garmin_cloud", return_value=(0, 0)), patch.object(
+                cloud_sync, "tool_garmin_sync_health", return_value={"health_chunks_fetched": 4, "daily_details_fetched": 0, "activities_fetched_new": 0, "partial": False}
+            ), patch.object(
+                cloud_sync.StravaClient, "sync_activity_index", return_value=({}, {"new_activities": 0, "changed_activities": 0})
+            ), patch.object(
+                cloud_sync.StravaClient, "sync_starred_segments", return_value=([], {"api_calls": 0})
+            ):
+                res = cloud_sync.run_cloud_sync_step(reason="schedule", is_blob_fn=lambda: True)
+
+            self.assertTrue(res["ok"])
+            self.assertFalse(res["rebuilt"])
+            fake_store.save_archive.assert_not_called()
+            fake_store.save_payload.assert_not_called()
+            fake_store.save_meta.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
