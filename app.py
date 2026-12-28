@@ -19,6 +19,7 @@ for _p in (str(_DASH_DIR), str(_SRC_DIR)):
         sys.path.insert(0, _p)
 
 from blob_store import BlobStateStore, blob_configured, is_blob_quota_error
+from github_store import github_storage_configured
 from cloud_auth import (
     ALLOWED_PAGES,
     COOKIE_NAME,
@@ -55,19 +56,23 @@ from omron_body import merge_omron_records, parse_omron_csv, save_target_weight
 from starred_prefs import save_starred_prefs
 
 load_dotenv()
-if blob_configured():
+if blob_configured() or github_storage_configured():
     os.environ["FITNESS_DATA_DIR"] = "/tmp/gs-data"
 
 app = FastAPI(title="Garmin × Strava Dashboard Cloud", docs_url=None, redoc_url=None)
 app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 
-def _load_or_init_payload(data_dir: Path, store: BlobStateStore) -> dict[str, Any]:
-    return load_or_init_payload(data_dir, store, is_blob_fn=blob_configured)
+def _is_cloud_storage_configured() -> bool:
+    return bool(github_storage_configured() or blob_configured())
+
+
+def _load_or_init_payload(data_dir: Path, store: Any) -> dict[str, Any]:
+    return load_or_init_payload(data_dir, store, is_blob_fn=_is_cloud_storage_configured)
 
 
 def _run_cloud_sync_step(reason: str = "manual") -> dict[str, Any]:
-    return run_cloud_sync_step(reason=reason, is_blob_fn=blob_configured)
+    return run_cloud_sync_step(reason=reason, is_blob_fn=_is_cloud_storage_configured)
 
 
 @app.get("/login")
@@ -159,11 +164,11 @@ def dynamic_data_js(request: Request):
     if denied := auth_guard(request, is_html=False):
         return denied
     store = get_store()
-    data_dir = cloud_data_dir(blob_configured)
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
     payload = _load_or_init_payload(data_dir, store)
     with _WARM_LOCK:
-        cached_bytes = _WARM_CACHE.get("data_js_bytes") if blob_configured() else None
-        cached_etag = _WARM_CACHE.get("data_js_etag") if blob_configured() else None
+        cached_bytes = _WARM_CACHE.get("data_js_bytes") if _is_cloud_storage_configured() else None
+        cached_etag = _WARM_CACHE.get("data_js_etag") if _is_cloud_storage_configured() else None
     if cached_bytes is not None and cached_etag is not None:
         raw_js, etag = cached_bytes, cached_etag
     else:
@@ -182,9 +187,9 @@ def api_status(request: Request):
     if denied := auth_guard(request, is_html=False):
         return denied
     store = get_store()
-    data_dir = cloud_data_dir(blob_configured)
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
     payload = _load_or_init_payload(data_dir, store)
-    meta = read_cloud_meta(store, blob_configured)
+    meta = read_cloud_meta(store, _is_cloud_storage_configured)
     comp = payload.get("completeness") or {}
     cloud_error = payload.get("cloud_error") or meta.get("cloud_error") or ""
     auto_sync = build_cloud_auto_sync(comp, meta)
@@ -206,7 +211,7 @@ def api_payload(request: Request):
     if denied := auth_guard(request, is_html=False):
         return denied
     store = get_store()
-    data_dir = cloud_data_dir(blob_configured)
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
     payload = _load_or_init_payload(data_dir, store)
     return JSONResponse({"ok": True, "payload": payload})
 
@@ -217,16 +222,16 @@ async def api_starred_prefs(request: Request):
         return denied
     body = await request.json()
     raw_prefs = body.get("prefs") if isinstance(body, dict) and "prefs" in body else body
-    data_dir = cloud_data_dir(blob_configured)
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
     store = get_store()
     with _SYNC_LOCK:
         try:
-            if blob_configured():
+            if _is_cloud_storage_configured():
                 store.hydrate_data_dir(data_dir)
             saved = save_starred_prefs(data_dir, raw_prefs)
             payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
-            meta = read_cloud_meta(store, blob_configured)
-            persist_all(data_dir, store, payload, meta, blob_configured)
+            meta = read_cloud_meta(store, _is_cloud_storage_configured)
+            persist_all(data_dir, store, payload, meta, _is_cloud_storage_configured)
         except Exception as exc:
             if is_blob_quota_error(exc):
                 return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
@@ -248,16 +253,16 @@ async def api_import_omron(request: Request):
     parsed = parse_omron_csv(str(csv_text))
     if not parsed:
         return JSONResponse({"ok": False, "error": "CSV 中找不到有效的歐姆龍體組成紀錄，請確認欄位格式。"}, status_code=400)
-    data_dir = cloud_data_dir(blob_configured)
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
     store = get_store()
     with _SYNC_LOCK:
         try:
-            if blob_configured():
+            if _is_cloud_storage_configured():
                 store.hydrate_data_dir(data_dir)
             merged = merge_omron_records(data_dir, parsed)
             payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
-            meta = read_cloud_meta(store, blob_configured)
-            persist_all(data_dir, store, payload, meta, blob_configured)
+            meta = read_cloud_meta(store, _is_cloud_storage_configured)
+            persist_all(data_dir, store, payload, meta, _is_cloud_storage_configured)
         except Exception as exc:
             if is_blob_quota_error(exc):
                 return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
@@ -278,16 +283,16 @@ async def api_body_target_weight(request: Request):
         return denied
     body = await request.json()
     raw_tw = body.get("target_weight_kg") if isinstance(body, dict) else None
-    data_dir = cloud_data_dir(blob_configured)
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
     store = get_store()
     with _SYNC_LOCK:
         try:
-            if blob_configured():
+            if _is_cloud_storage_configured():
                 store.hydrate_data_dir(data_dir)
             saved = save_target_weight(data_dir, raw_tw)
             payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
-            meta = read_cloud_meta(store, blob_configured)
-            persist_all(data_dir, store, payload, meta, blob_configured)
+            meta = read_cloud_meta(store, _is_cloud_storage_configured)
+            persist_all(data_dir, store, payload, meta, _is_cloud_storage_configured)
         except Exception as exc:
             if is_blob_quota_error(exc):
                 return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
@@ -304,11 +309,11 @@ async def api_body_target_weight(request: Request):
 def api_compare_remote(request: Request):
     if denied := auth_guard(request, is_html=False):
         return denied
-    data_dir = cloud_data_dir(blob_configured)
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
     store = get_store()
     with _SYNC_LOCK:
         try:
-            if blob_configured():
+            if _is_cloud_storage_configured():
                 store.hydrate_data_dir(data_dir)
         except Exception as exc:
             if is_blob_quota_error(exc):

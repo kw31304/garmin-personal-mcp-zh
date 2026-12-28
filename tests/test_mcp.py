@@ -906,7 +906,7 @@ class VercelCloudTests(unittest.TestCase):
 
             with patch.dict(os.environ, env_vars, clear=False), patch.object(
                 cloud_app, "blob_configured", return_value=False
-            ):
+            ), patch.object(cloud_app, "github_storage_configured", return_value=False):
                 client = TestClient(cloud_app.app)
 
                 # Static styles and manifest are public; dashboard & data.js require auth
@@ -1357,6 +1357,104 @@ class VercelCloudTests(unittest.TestCase):
             fake_store.save_archive.assert_not_called()
             fake_store.save_payload.assert_not_called()
             fake_store.save_meta.assert_not_called()
+
+    def test_github_store_save_bundle_hydrate_and_read(self):
+        import base64
+        import gzip
+        import hashlib
+        import json
+        import sys
+
+        root_dir = Path(__file__).resolve().parents[1]
+        dash_dir = root_dir / "dashboard"
+        if str(dash_dir) not in sys.path:
+            sys.path.insert(0, str(dash_dir))
+        import blob_store
+        import cloud_sync
+        import github_store
+
+        class FakeResp:
+            def __init__(self, status_code: int, json_data=None, content: bytes = b""):
+                self.status_code = status_code
+                self._json = json_data
+                self.content = content
+                self.text = content.decode("utf-8", errors="ignore") if content else json.dumps(json_data or {})
+
+            def json(self):
+                return self._json
+
+        class FakeGitHubSession:
+            def __init__(self):
+                self.blobs: dict[str, bytes] = {}
+                self.trees: dict[str, dict[str, str]] = {}
+                self.refs: dict[str, str] = {}
+                self.last_commit_parents = None
+
+            def request(self, method: str, url: str, headers=None, params=None, json=None, timeout=None):
+                path = url.split("https://api.github.com/repos/u/r/", 1)[1]
+                if method == "GET" and path.startswith("git/trees/"):
+                    branch = path.split("git/trees/", 1)[1]
+                    commit_sha = self.refs.get(branch)
+                    if not commit_sha:
+                        return FakeResp(404, {"message": "Not Found"})
+                    tmap = self.trees[commit_sha]
+                    return FakeResp(200, {"tree": [{"path": p, "sha": s, "type": "blob"} for p, s in tmap.items()]})
+                if method == "GET" and path.startswith("git/blobs/"):
+                    sha = path.split("git/blobs/", 1)[1]
+                    raw = self.blobs.get(sha)
+                    return FakeResp(200, content=raw) if raw is not None else FakeResp(404, {"message": "Not Found"})
+                if method == "POST" and path == "git/blobs":
+                    raw = base64.b64decode(json["content"])
+                    sha = hashlib.sha1(raw).hexdigest()
+                    self.blobs[sha] = raw
+                    return FakeResp(201, {"sha": sha})
+                if method == "POST" and path == "git/trees":
+                    tmap = {item["path"]: item["sha"] for item in json["tree"]}
+                    t_sha = hashlib.sha1(repr(sorted(tmap.items())).encode()).hexdigest()
+                    self.trees[t_sha] = tmap
+                    return FakeResp(201, {"sha": t_sha})
+                if method == "POST" and path == "git/commits":
+                    self.last_commit_parents = json["parents"]
+                    c_sha = f"c_{json['tree']}"
+                    self.trees[c_sha] = self.trees[json["tree"]]
+                    return FakeResp(201, {"sha": c_sha})
+                if method == "PATCH" and path == "git/refs/heads/main":
+                    if "main" not in self.refs:
+                        return FakeResp(404, {"message": "Not Found"})
+                    self.refs["main"] = json["sha"]
+                    return FakeResp(200, {"object": {"sha": json["sha"]}})
+                if method == "POST" and path == "git/refs":
+                    self.refs["main"] = json["sha"]
+                    return FakeResp(201, {"object": {"sha": json["sha"]}})
+                return FakeResp(500, {"message": f"Unexpected {method} {path}"})
+
+        with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
+            src_dir = Path(tmp1)
+            dst_dir = Path(tmp2)
+            (src_dir / "garmin").mkdir(parents=True, exist_ok=True)
+            (src_dir / "garmin" / "sample.json").write_text('{"ok":true}', encoding="utf-8")
+
+            sess = FakeGitHubSession()
+            store = github_store.GitHubStateStore(repo="u/r", token="pat", branch="main", session=sess)
+            sample_payload = {"generated_at": "2026-12-28 12:00", "strava": {"total_activities": 1}, "garmin": {}, "completeness": {}}
+            meta_in = {"last_sync_at": "2026-12-28 12:00", "logs": ["seeded"]}
+
+            with cloud_sync._WARM_LOCK:
+                cloud_sync._WARM_CACHE.update({
+                    "etag": None, "payload": None, "data_js_bytes": None, "data_js_etag": None, "meta": None, "checked_at": 0.0
+                })
+
+            cloud_sync.persist_all(src_dir, store, sample_payload, meta_in, is_blob_fn=lambda: True)
+            self.assertEqual(sess.last_commit_parents, [])  # Orphan commit avoids git history bloat
+
+            # Fresh GitHubStateStore reads back archive, payload, and meta seamlessly
+            reader = github_store.GitHubStateStore(repo="u/r", token="pat", branch="main", session=sess)
+            self.assertTrue(reader.hydrate_data_dir(dst_dir))
+            self.assertEqual((dst_dir / "garmin" / "sample.json").read_text(encoding="utf-8"), '{"ok":true}')
+            self.assertFalse(reader.hydrate_data_dir(dst_dir))  # Skips when SHA marker matches
+            self.assertEqual(reader.get_payload()["strava"]["total_activities"], 1)
+            self.assertEqual(reader.get_meta()["logs"], ["seeded"])
+            self.assertEqual(reader.get_meta()["archive_hash"], blob_store.compute_data_tree_hash(src_dir))
 
 
 if __name__ == "__main__":

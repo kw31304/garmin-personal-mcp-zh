@@ -6,22 +6,23 @@
 
 ## 方案一：Vercel 雲端整合儀錶板（推薦・支援 iPhone PWA 與金鑰託管）
 
-透過根目錄的 [app.py](../app.py)、[vercel.json](../vercel.json) 與 [dashboard/blob_store.py](../dashboard/blob_store.py)，可將完整多頁整合儀錶板免費部署至 **Vercel**，並搭配 **Private Vercel Blob** 保存歷史快取與 **Vercel Schedules** 每 15 分鐘自動排程補齊。
+透過根目錄的 [app.py](../app.py)、[vercel.json](../vercel.json)、[dashboard/github_store.py](../dashboard/github_store.py) 與 [dashboard/blob_store.py](../dashboard/blob_store.py)，可將完整多頁整合儀錶板免費部署至 **Vercel**，並優先使用 **GitHub Private Repo**（或備援 Private Vercel Blob）保存歷史快取與 **Vercel Schedules** 每 2 小時自動排程補齊。
 
 ### 功能與安全設計
-- **Secret 金鑰託管**：`GARMIN_PERSONAL_API_KEY`、`STRAVA_*`、`GOOGLE_MAPS_API_KEY`、`DASHBOARD_PASSCODE` 與 `CRON_SECRET` 全數存於 Vercel **Secret** 環境變數，不進前端或 Git 版控。
+- **Secret 金鑰託管**：`GARMIN_PERSONAL_API_KEY`、`STRAVA_*`、`GOOGLE_MAPS_API_KEY`、`DASHBOARD_PASSCODE`、`CRON_SECRET` 與 `GITHUB_STORAGE_TOKEN` 全數存於 Vercel **Secret** 環境變數，不進前端或 Git 版控。
 - **自訂密碼登入畫面（Cookie Session）**：保護全部 HTML 頁面、`/assets/data.js` 與同步 API，登入後於瀏覽器／iPhone PWA 保持 30 天免重複輸入。
 - **Google Maps 網域白名單**：上線取得 `https://<你的專案>.vercel.app` 後，即可在 Google Cloud Console 將 `GOOGLE_MAPS_API_KEY` 的應用程式限制鎖定為該網域，防止外部盜用。
-- **從頭雲端補抓＋排程接力＋自動快取升級**：首次按「同步」會透過 `max_seconds` 安全斷點先行保存進度至 Private Blob，再由 `vercel.json` 定義的 `*/15 * * * *` 排程（`/api/cron/sync`）持續把所有歷史資料接力抓齊；每次版本更新若調整聚合格式（例如新增活動鄉鎮 `geo_cache.json` 解析），首次載入時即會自動從 `archive.tar.gz` 升級並回寫新版 `payload.json.gz`。
+- **無歷史膨脹的私人倉庫快照＋排程節流**：`github_store.py` 採用無父節點的單一快照提交（orphan commit + force ref update），確保倉庫容量長期維持在 ~12 MB；搭配內容雜湊比對，無新資料時完全不寫入遠端，排程（`0 */2 * * *`）每 2 小時檢查一次更新。
 
 ### 部署步驟
 1. 將專案推送至 GitHub（個人資料夾與 `.env` 均已由 `.gitignore` 排除）。
-2. 在 [Vercel Dashboard](https://vercel.com/new) 匯入本倉庫（或安裝 CLI 執行 `npx vercel`）：
-   - Framework Preset 可維持 **FastAPI / Other**（Vercel 會自動偵測根目錄 `app.py` 與 `requirements.txt`）。
-3. 前往專案 **Storage → Create Database → Blob** 建立一個 **Private** 存取權限的 Blob Store 並連結至此專案。
-4. 前往專案 **Settings → Environment Variables** 新增以下 **Secret** 變數：
+2. 在 GitHub 建立一個專用 **Private Repo**（例如 `<帳號>/kw-fit-data`）並建立僅授權該倉庫 `Contents: Read and write` 的 Fine-grained PAT。
+3. 可先於本機執行 `python dashboard/github_store.py --repo <帳號>/kw-fit-data` 將本機快取一次性上傳至私人倉庫。
+4. 在 [Vercel Dashboard](https://vercel.com/new) 匯入本倉庫（Framework Preset 可維持 **FastAPI**），前往專案 **Settings → Environment Variables** 新增以下變數：
    - `DASHBOARD_PASSCODE`：自訂儀錶板解鎖密碼
    - `CRON_SECRET`：任意 16 字元以上隨機字串（用於保護 `/api/cron/sync`）
+   - `GITHUB_STORAGE_REPO`：`<帳號>/kw-fit-data`
+   - `GITHUB_STORAGE_TOKEN`：上述 Fine-grained PAT（Secret）
    - `GARMIN_PERSONAL_API_KEY`
    - `STRAVA_CLIENT_ID`、`STRAVA_CLIENT_SECRET`、`STRAVA_REFRESH_TOKEN`
    - `GOOGLE_MAPS_API_KEY`（選填；填寫後請同步到 Google Cloud Console 限制僅允許 `https://<你的專案>.vercel.app/*`）

@@ -13,12 +13,18 @@ from typing import Any, Callable
 
 from auto_sync import _adaptive_pause
 from blob_store import (
+    ARCHIVE_BLOB_PATH,
+    META_BLOB_PATH,
+    PAYLOAD_BLOB_PATH,
+    _ETAG_MARKER,
     BlobQuotaExceededError,
     BlobStateStore,
     blob_configured,
     compute_data_tree_hash,
     is_blob_quota_error,
+    pack_data_dir,
 )
+from github_store import GitHubStateStore, github_storage_configured
 from completeness import audit_garmin_raw, compute_completeness
 from garmin_personal_mcp.config import get_data_dir, write_json
 from garmin_personal_mcp.garmin_client import (
@@ -81,11 +87,18 @@ def _fallback_payload_on_blob_error(data_dir: Path, err_msg: str) -> dict[str, A
     return out
 
 
-def get_store() -> BlobStateStore:
+def cloud_storage_configured() -> bool:
+    """Return True when either GitHub Private Repo storage or Vercel Blob is configured."""
+    return github_storage_configured() or blob_configured()
+
+
+def get_store() -> BlobStateStore | GitHubStateStore:
+    if github_storage_configured():
+        return GitHubStateStore()
     return BlobStateStore()
 
 
-def cloud_data_dir(is_blob_fn: Callable[[], bool] = blob_configured) -> Path:
+def cloud_data_dir(is_blob_fn: Callable[[], bool] = cloud_storage_configured) -> Path:
     if is_blob_fn():
         return Path("/tmp/gs-data")
     return get_data_dir()
@@ -97,7 +110,7 @@ def inject_live_runtime_fields(payload: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
-def read_cloud_meta(store: BlobStateStore, is_blob_fn: Callable[[], bool] = blob_configured) -> dict[str, Any]:
+def read_cloud_meta(store: Any, is_blob_fn: Callable[[], bool] = cloud_storage_configured) -> dict[str, Any]:
     if is_blob_fn():
         with _WARM_LOCK:
             now = time.monotonic()
@@ -123,9 +136,9 @@ def read_cloud_meta(store: BlobStateStore, is_blob_fn: Callable[[], bool] = blob
 
 
 def write_cloud_meta(
-    store: BlobStateStore,
+    store: Any,
     meta: dict[str, Any],
-    is_blob_fn: Callable[[], bool] = blob_configured,
+    is_blob_fn: Callable[[], bool] = cloud_storage_configured,
 ) -> None:
     if is_blob_fn():
         store.save_meta(meta)
@@ -145,7 +158,7 @@ def build_data_js_entry(payload: dict[str, Any]) -> tuple[bytes, str]:
 
 def upgrade_payload_if_needed(
     data_dir: Path,
-    store: BlobStateStore,
+    store: Any,
     cached: dict[str, Any],
 ) -> tuple[dict[str, Any], str | None]:
     """Rebuild and persist Blob payload once when an older cached payload lacks location enrichment."""
@@ -174,8 +187,8 @@ def upgrade_payload_if_needed(
 
 def load_or_init_payload(
     data_dir: Path,
-    store: BlobStateStore,
-    is_blob_fn: Callable[[], bool] = blob_configured,
+    store: Any,
+    is_blob_fn: Callable[[], bool] = cloud_storage_configured,
 ) -> dict[str, Any]:
     if is_blob_fn():
         now = time.monotonic()
@@ -250,10 +263,10 @@ def load_or_init_payload(
 
 def persist_all(
     data_dir: Path,
-    store: BlobStateStore,
+    store: Any,
     payload: dict[str, Any],
     meta: dict[str, Any],
-    is_blob_fn: Callable[[], bool] = blob_configured,
+    is_blob_fn: Callable[[], bool] = cloud_storage_configured,
     force_archive: bool = False,
     force_payload: bool = False,
 ) -> None:
@@ -265,18 +278,37 @@ def persist_all(
         prev_tree_hash = new_meta.get("archive_hash")
         prev_payload_hash = new_meta.get("payload_hash")
 
-        if force_archive or not prev_tree_hash or tree_hash != prev_tree_hash:
-            store.save_archive(data_dir)
-            new_meta["archive_hash"] = tree_hash
+        need_archive = bool(force_archive or not prev_tree_hash or tree_hash != prev_tree_hash)
+        need_payload = bool(force_payload or not prev_payload_hash or payload_hash != prev_payload_hash)
 
-        if force_payload or not prev_payload_hash or payload_hash != prev_payload_hash:
-            store.save_payload(payload)
-            new_meta["payload_hash"] = payload_hash
+        if isinstance(store, GitHubStateStore):
+            bundle: dict[str, bytes] = {}
+            if need_archive:
+                bundle[ARCHIVE_BLOB_PATH] = pack_data_dir(data_dir)
+                new_meta["archive_hash"] = tree_hash
+            if need_payload:
+                bundle[PAYLOAD_BLOB_PATH] = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+                import gzip
+                bundle[PAYLOAD_BLOB_PATH] = gzip.compress(bundle[PAYLOAD_BLOB_PATH], compresslevel=6)
+                new_meta["payload_hash"] = payload_hash
+            bundle[META_BLOB_PATH] = json.dumps(new_meta, ensure_ascii=False).encode("utf-8")
+            shas = store.save_bundle(bundle)
+            if need_archive and shas.get(ARCHIVE_BLOB_PATH):
+                data_dir.mkdir(parents=True, exist_ok=True)
+                (data_dir / _ETAG_MARKER).write_text(shas[ARCHIVE_BLOB_PATH], encoding="utf-8")
+            remote_etag = shas.get(PAYLOAD_BLOB_PATH) or store._head_etag(PAYLOAD_BLOB_PATH)
+        else:
+            if need_archive:
+                store.save_archive(data_dir)
+                new_meta["archive_hash"] = tree_hash
+            if need_payload:
+                store.save_payload(payload)
+                new_meta["payload_hash"] = payload_hash
+            store.save_meta(new_meta)
+            remote_etag = store._head_etag(PAYLOAD_BLOB_PATH)
 
-        store.save_meta(new_meta)
         live_payload = inject_live_runtime_fields(payload)
         raw_js, js_etag = build_data_js_entry(live_payload)
-        remote_etag = store._head_etag("garmin-strava/payload.json.gz")
         with _WARM_LOCK:
             _WARM_CACHE.update({
                 "etag": remote_etag,
@@ -349,7 +381,7 @@ def build_cloud_auto_sync(comp: dict[str, Any], meta: dict[str, Any]) -> dict[st
 
 def run_cloud_sync_step(
     reason: str = "manual",
-    is_blob_fn: Callable[[], bool] = blob_configured,
+    is_blob_fn: Callable[[], bool] = cloud_storage_configured,
 ) -> dict[str, Any]:
     """Execute one time-bounded Garmin + Strava sync batch and persist back to Private Blob."""
     data_dir = cloud_data_dir(is_blob_fn)
