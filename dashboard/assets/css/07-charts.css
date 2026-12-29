@@ -316,3 +316,29 @@
 .ov-card-pane { will-change: transform, opacity; transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease; }
 .ov-card-pane.dragging { transition: none; cursor: grabbing; }
 .ov-card-pane.cal-enter { animation: calSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ov-goals-wrap {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.ov-goal-row { display: flex; flex-direction: column; gap: 4px; }
+.ov-goal-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 0.78rem; flex-wrap: wrap;
+}
+.ov-goal-title { color: var(--text); font-weight: 600; }
+.ov-goal-stat { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ov-goal-stat strong { color: var(--text-strong); }
+.ov-goal-stat.is-hit strong { color: var(--green); }
+.ov-goal-track {
+  height: 7px; border-radius: 999px; background: var(--border); overflow: hidden;
+}
+.ov-goal-fill {
+  height: 100%; border-radius: 999px; background: var(--strava);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ov-goal-fill.is-hit { background: var(--green); }
+.ov-goal-empty {
+  margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 0.76rem; color: var(--muted);
+}

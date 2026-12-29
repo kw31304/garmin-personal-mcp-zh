@@ -74,6 +74,58 @@
     return getWeekBounds(offset);
   }
 
+  function computeGoalActual(acts, startIso, endIso, goal) {
+    const matchFn = GS.settingsModal?.matchesGoalSport || ((a, sp) => !sp || sp === "ALL" || (a.type || "") === sp);
+    let sec = 0, km = 0, elev = 0, count = 0;
+    for (const a of acts) {
+      const d = a.date || (a.start_date_local || "").slice(0, 10);
+      if (d < startIso || d > endIso) continue;
+      if (!matchFn(a, goal.sport)) continue;
+      count += 1;
+      sec += Number(a.moving_seconds || 0);
+      km += Number(a.distance_km || 0);
+      elev += Number(a.elevation_gain_m || 0);
+    }
+    if (goal.metric === "elevation_m") return Math.round(elev);
+    if (goal.metric === "hours") return Math.round((sec / 3600) * 10) / 10;
+    if (goal.metric === "count") return count;
+    return Math.round(km * 10) / 10;
+  }
+
+  function renderPeriodGoalsHtml(acts, startIso, endIso, periodKind) {
+    const allGoals = GS.settingsModal?.getSportGoals?.() || [];
+    const matched = allGoals.filter(g => g && g.period === periodKind);
+    const metaLabel = KIND_META[periodKind]?.label || "";
+    if (!matched.length) {
+      return `
+        <div class="ov-goal-empty">
+          <span>尚未設定${esc(metaLabel)}運動目標</span>
+          <button type="button" class="btn btn-sm" data-ov-goal-cfg="1">＋ 設定目標</button>
+        </div>`;
+    }
+    const fmtSpec = GS.settingsModal?.formatGoalSpec;
+    const rows = matched.map(g => {
+      const f = fmtSpec ? fmtSpec(g) : { sportLabel: g.sport, metricLabel: g.metric, unit: "", tgtText: String(g.target) };
+      const actual = computeGoalActual(acts, startIso, endIso, g);
+      const target = Math.max(0.0001, Number(g.target || 0));
+      const pct = Math.round((actual / target) * 100);
+      const barW = Math.min(100, Math.max(actual > 0 ? 3 : 0, pct));
+      const hit = actual >= target;
+      const actText = (g.metric === "elevation_m" || g.metric === "count")
+        ? Math.round(actual).toLocaleString()
+        : (Math.round(actual * 10) / 10).toLocaleString();
+      return `
+        <div class="ov-goal-row">
+          <div class="ov-goal-head">
+            <span class="ov-goal-title">${esc(f.sportLabel)} · ${esc(f.metricLabel)}</span>
+            <span class="ov-goal-stat${hit ? " is-hit" : ""}"><strong>${esc(actText)}</strong> / ${esc(f.tgtText)} ${esc(f.unit)}（${pct}%${hit ? " 已達標 ✓" : ""}）</span>
+          </div>
+          <div class="ov-goal-track"><div class="ov-goal-fill${hit ? " is-hit" : ""}" style="width:${barW}%"></div></div>
+        </div>`;
+    }).join("");
+    return `<div class="ov-goals-wrap">${rows}</div>`;
+  }
+
   function mountWindowCards(container, acts, earliestDate) {
     if (!container) return;
     const list = Array.isArray(acts) ? acts : [];
@@ -112,6 +164,7 @@
           <div class="ov-card-controls">
             <div class="ov-mode-switch" role="group" aria-label="切換統計週期">${switchHtml}</div>
             <div class="ov-card-nav">
+              <button type="button" class="ov-card-btn" data-ov-goal-cfg="1" title="設定運動目標" aria-label="設定運動目標">${ico("sliders")}</button>
               <button type="button" class="ov-card-btn" data-ov-act="prev" ${canPrev() ? "" : "disabled"} aria-label="上一期">${ico("chevron-left")}</button>
               <button type="button" class="ov-card-btn" data-ov-act="next" ${canNext() ? "" : "disabled"} aria-label="下一期">${ico("chevron-right")}</button>
             </div>
@@ -121,6 +174,7 @@
           <div class="kpi-val" style="margin-top:10px">${stats.hours}<span class="kpi-unit">小時</span></div>
           <div class="kpi-foot">${stats.count} 次活動 · ${stats.km} km · 爬升 ${stats.elevation_m.toLocaleString()} m</div>
           <div class="kpi-foot" style="margin-top:4px;opacity:0.78;font-size:0.72rem">${esc(stats.range)}（${meta.spanHint}）</div>
+          ${renderPeriodGoalsHtml(list, startIso, endIso, kind)}
         </div>`;
 
       const pane = hostEl.querySelector(".ov-card-pane");
@@ -148,6 +202,13 @@
         });
       });
 
+      hostEl.querySelectorAll("[data-ov-goal-cfg]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          GS.settingsModal?.open?.("goals");
+        });
+      });
+
       hostEl.querySelector('[data-ov-act="prev"]')?.addEventListener("click", e => {
         e.stopPropagation();
         step(-1);
@@ -165,7 +226,7 @@
         canNext,
         onPrev: () => step(-1),
         onNext: () => step(1),
-        shouldIgnoreTarget: t => Boolean(t && t.closest && t.closest(".ov-card-btn, .ov-mode-btn, .ov-mode-switch")),
+        shouldIgnoreTarget: t => Boolean(t && t.closest && t.closest(".ov-card-btn, .ov-mode-btn, .ov-mode-switch, [data-ov-goal-cfg]")),
         onSuppressClick: () => {
           suppressClick = true;
           setTimeout(() => { suppressClick = false; }, 60);
@@ -239,6 +300,8 @@
 
     const render = () => {
       const sp = specs[kind];
+      const allGoals = GS.settingsModal?.getSportGoals?.() || [];
+      const hrGoal = allGoals.find(g => g && g.period === kind && g.metric === "hours" && (!g.sport || g.sport === "ALL"));
       const switchHtml = KIND_ORDER.map(k => `
         <button type="button" class="ov-mode-btn${kind === k ? " active" : ""}" data-tr-kind="${k}" aria-pressed="${kind === k ? "true" : "false"}">${KIND_META[k].label}</button>`
       ).join("");
@@ -255,6 +318,7 @@
           labelKey: "label",
           color: sp.color,
           unit: "小時",
+          targetLine: hrGoal ? { value: hrGoal.target, label: `目標 ${hrGoal.target} 小時`, color: "#10b981" } : null,
           tipFormatter: sp.tipFormatter,
         })}`;
       bindChartTips(cardEl);

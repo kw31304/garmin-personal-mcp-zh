@@ -1456,6 +1456,78 @@ class VercelCloudTests(unittest.TestCase):
             self.assertEqual(reader.get_meta()["logs"], ["seeded"])
             self.assertEqual(reader.get_meta()["archive_hash"], blob_store.compute_data_tree_hash(src_dir))
 
+    def test_sport_goals_normalization_and_cloud_route(self):
+        import os
+        import sys
+        from fastapi.testclient import TestClient
+
+        root_dir = Path(__file__).resolve().parents[1]
+        dash_dir = root_dir / "dashboard"
+        for p in (str(root_dir), str(dash_dir)):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        import agg_strava
+        import app as cloud_app
+        import cloud_sync
+        import sport_goals
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_dir = Path(tmp)
+            saved = sport_goals.save_sport_goals(
+                data_dir,
+                [
+                    {"period": "month", "sport": "CYCLING", "metric": "distance_km", "target": 500.4},
+                    {"period": "month", "sport": "CYCLING", "metric": "elevation_m", "target": 8000.2},
+                    {"period": "week", "sport": "RUN", "metric": "distance_km", "target": 20},
+                    {"period": "year", "sport": "WeightTraining", "metric": "count", "target": 60},
+                    {"period": "week", "sport": "ALL", "metric": "hours", "target": 8},
+                    {"period": "invalid", "sport": "ALL", "metric": "hours", "target": 5},
+                    {"period": "month", "sport": "Run", "metric": "distance_km", "target": -10},
+                ],
+            )
+            self.assertEqual(len(saved), 5)
+            self.assertEqual(saved[1]["target"], 8000)
+            self.assertEqual(saved[3]["sport"], "WeightTraining")
+
+            strava_agg = agg_strava.aggregate_strava(data_dir, date(2026, 12, 29))
+            self.assertEqual(len(strava_agg["sport_goals"]), 5)
+
+            fake_store = MagicMock()
+            fake_store.hydrate_data_dir.return_value = False
+            fake_store.get_meta.return_value = {}
+            fake_store.get_payload.return_value = None
+            saved_flags = []
+            fake_store.save_archive.side_effect = lambda d: saved_flags.append("archive") or "etag1"
+            fake_store.save_payload.side_effect = lambda p: saved_flags.append("payload") or "etag2"
+
+            with cloud_sync._WARM_LOCK:
+                cloud_sync._WARM_CACHE.update({
+                    "etag": None, "payload": None, "data_js_bytes": None, "data_js_etag": None, "meta": None, "checked_at": 0.0
+                })
+
+            with patch.dict(os.environ, {"DASHBOARD_PASSCODE": "pw123", "BLOB_READ_WRITE_TOKEN": "tok"}), patch.object(
+                cloud_app, "get_store", return_value=fake_store
+            ), patch.object(cloud_app, "cloud_data_dir", return_value=data_dir), patch.object(
+                cloud_app, "github_storage_configured", return_value=False
+            ):
+                client = TestClient(cloud_app.app)
+                client.post("/login", data={"passcode": "pw123", "next": "/sport.html"})
+                r_get = client.get("/api/sport-goals")
+                self.assertEqual(r_get.status_code, 200)
+                self.assertEqual(len(r_get.json()["goals"]), 5)
+
+                r_post = client.post(
+                    "/api/sport-goals",
+                    json={"goals": [{"id": "g1", "period": "month", "sport": "RUN", "metric": "distance_km", "target": 120}]},
+                )
+                self.assertEqual(r_post.status_code, 200)
+                body = r_post.json()
+                self.assertTrue(body["ok"])
+                self.assertEqual(len(body["goals"]), 1)
+                self.assertEqual(body["payload"]["strava"]["sport_goals"][0]["target"], 120.0)
+                self.assertIn("archive", saved_flags)
+                self.assertIn("payload", saved_flags)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -255,9 +255,27 @@
   height: 15px;
   vertical-align: 0;
 }
-.settings-modal-dialog { width: min(440px, 100%); }
+.settings-modal-dialog { width: min(500px, 100%); }
 .settings-form { display: flex; flex-direction: column; gap: 10px; }
 .settings-label { font-size: 0.84rem; font-weight: 700; color: var(--text-strong); }
 .settings-input { width: 100%; font-size: 16px; min-height: 40px; }
 .settings-hint { margin: 0; line-height: 1.45; }
 .settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.settings-sep { height: 1px; background: var(--border); margin: 4px 0; }
+.settings-goals-list { display: flex; flex-direction: column; gap: 6px; }
+.settings-goal-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 10px; border-radius: 12px;
+  background: var(--card-inner); border: 1px solid var(--card-border); font-size: 0.80rem;
+}
+.settings-goal-del {
+  appearance: none; border: none; background: transparent; color: var(--muted);
+  width: 24px; height: 24px; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.settings-goal-del:hover { background: rgba(225, 29, 72, 0.14); color: var(--rose); }
+.settings-goal-adder {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.settings-goal-adder .input-ctl { width: 100%; min-width: 0; font-size: 15px; min-height: 38px; }
+.settings-goal-addbtn { grid-column: 1 / -1; justify-self: end; }

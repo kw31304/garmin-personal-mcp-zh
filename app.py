@@ -53,6 +53,7 @@ from completeness import compare_with_remote, compute_completeness
 from garmin_personal_mcp.config import load_dotenv
 from generate_dashboard import build_dashboard_payload
 from omron_body import merge_omron_records, parse_omron_csv, save_target_weight
+from sport_goals import load_sport_goals, save_sport_goals
 from starred_prefs import save_starred_prefs
 
 load_dotenv()
@@ -302,6 +303,51 @@ async def api_body_target_weight(request: Request):
         "target_weight_kg": saved,
         "payload": payload,
         "message": f"已設定目標體重 {saved} kg。" if saved is not None else "已清除目標體重設定。",
+    })
+
+
+@app.get("/api/sport-goals")
+def api_get_sport_goals(request: Request):
+    if denied := auth_guard(request, is_html=False):
+        return denied
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
+    store = get_store()
+    with _SYNC_LOCK:
+        try:
+            if _is_cloud_storage_configured():
+                store.hydrate_data_dir(data_dir)
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
+            raise
+        return JSONResponse({"ok": True, "goals": load_sport_goals(data_dir)})
+
+
+@app.post("/api/sport-goals")
+async def api_save_sport_goals(request: Request):
+    if denied := auth_guard(request, is_html=False):
+        return denied
+    body = await request.json()
+    raw_goals = body.get("goals") if isinstance(body, dict) and "goals" in body else body
+    data_dir = cloud_data_dir(_is_cloud_storage_configured)
+    store = get_store()
+    with _SYNC_LOCK:
+        try:
+            if _is_cloud_storage_configured():
+                store.hydrate_data_dir(data_dir)
+            saved = save_sport_goals(data_dir, raw_goals)
+            payload = inject_live_runtime_fields(build_dashboard_payload(data_dir=data_dir))
+            meta = read_cloud_meta(store, _is_cloud_storage_configured)
+            persist_all(data_dir, store, payload, meta, _is_cloud_storage_configured)
+        except Exception as exc:
+            if is_blob_quota_error(exc):
+                return JSONResponse({"ok": False, "error": str(exc), "cloud_error": str(exc)}, status_code=503)
+            raise
+    return JSONResponse({
+        "ok": True,
+        "goals": saved,
+        "payload": payload,
+        "message": f"已儲存 {len(saved)} 項運動目標至雲端。" if saved else "已清除雲端運動目標設定。",
     })
 
 

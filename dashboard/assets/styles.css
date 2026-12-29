@@ -1535,12 +1535,30 @@ body[data-page="calendar"] .cal-cell {
   height: 15px;
   vertical-align: 0;
 }
-.settings-modal-dialog { width: min(440px, 100%); }
+.settings-modal-dialog { width: min(500px, 100%); }
 .settings-form { display: flex; flex-direction: column; gap: 10px; }
 .settings-label { font-size: 0.84rem; font-weight: 700; color: var(--text-strong); }
 .settings-input { width: 100%; font-size: 16px; min-height: 40px; }
 .settings-hint { margin: 0; line-height: 1.45; }
 .settings-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.settings-sep { height: 1px; background: var(--border); margin: 4px 0; }
+.settings-goals-list { display: flex; flex-direction: column; gap: 6px; }
+.settings-goal-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 10px; border-radius: 12px;
+  background: var(--card-inner); border: 1px solid var(--card-border); font-size: 0.80rem;
+}
+.settings-goal-del {
+  appearance: none; border: none; background: transparent; color: var(--muted);
+  width: 24px; height: 24px; border-radius: 999px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.settings-goal-del:hover { background: rgba(225, 29, 72, 0.14); color: var(--rose); }
+.settings-goal-adder {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+}
+.settings-goal-adder .input-ctl { width: 100%; min-width: 0; font-size: 15px; min-height: 38px; }
+.settings-goal-addbtn { grid-column: 1 / -1; justify-self: end; }
 /* ---------------- 月曆網格日期格、運動標記與霓虹選取框 ---------------- */
 .cal-stage {
   position: relative;
@@ -2077,6 +2095,32 @@ body[data-page="calendar"] .cal-cell {
 .ov-card-pane { will-change: transform, opacity; transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease; }
 .ov-card-pane.dragging { transition: none; cursor: grabbing; }
 .ov-card-pane.cal-enter { animation: calSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.ov-goals-wrap {
+  margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.ov-goal-row { display: flex; flex-direction: column; gap: 4px; }
+.ov-goal-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 0.78rem; flex-wrap: wrap;
+}
+.ov-goal-title { color: var(--text); font-weight: 600; }
+.ov-goal-stat { color: var(--muted); font-variant-numeric: tabular-nums; }
+.ov-goal-stat strong { color: var(--text-strong); }
+.ov-goal-stat.is-hit strong { color: var(--green); }
+.ov-goal-track {
+  height: 7px; border-radius: 999px; background: var(--border); overflow: hidden;
+}
+.ov-goal-fill {
+  height: 100%; border-radius: 999px; background: var(--strava);
+  transition: width 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.ov-goal-fill.is-hit { background: var(--green); }
+.ov-goal-empty {
+  margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 0.76rem; color: var(--muted);
+}
 /* ---------------- 資料表格、年份篩選與控制膠囊 ---------------- */
 .table-wrap { width: 100%; overflow-x: auto; touch-action: pan-x pan-y; }
 table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 0.85rem; }

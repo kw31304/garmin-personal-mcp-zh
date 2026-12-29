@@ -36,6 +36,7 @@ from generate_dashboard import (
 )
 from qr_terminal import render_qr_terminal
 from omron_body import merge_omron_records, parse_omron_csv, save_target_weight
+from sport_goals import load_sport_goals, save_sport_goals
 from starred_prefs import load_starred_prefs, save_starred_prefs
 
 _SYNC_LOCK = threading.Lock()
@@ -147,6 +148,13 @@ def make_handler(
                 self._send_json(200, {
                     "ok": True,
                     "prefs": load_starred_prefs(data_dir),
+                })
+                return
+
+            if path == "/api/sport-goals":
+                self._send_json(200, {
+                    "ok": True,
+                    "goals": load_sport_goals(data_dir),
                 })
                 return
 
@@ -283,6 +291,18 @@ def make_handler(
                             "target_weight_kg": saved,
                             "payload": payload,
                             "message": f"已設定目標體重 {saved} kg。" if saved is not None else "已清除目標體重設定。",
+                        })
+                        return
+
+                    if path == "/api/sport-goals":
+                        raw_goals = body.get("goals") if isinstance(body, dict) and "goals" in body else body
+                        saved = save_sport_goals(data_dir, raw_goals)
+                        payload = _rebuild_bundle()
+                        self._send_json(200, {
+                            "ok": True,
+                            "goals": saved,
+                            "payload": payload,
+                            "message": f"已儲存 {len(saved)} 項運動目標。" if saved else "已清除全部運動目標設定。",
                         })
                         return
 

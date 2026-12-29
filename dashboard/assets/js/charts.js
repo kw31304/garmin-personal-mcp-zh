@@ -65,8 +65,11 @@
     const padT = 16, padB = 28;
     const cw = W - padL - padR, ch = H - padT - padB;
     const syncAttr = opts?.syncGroup ? ` data-sync-group="${esc(opts.syncGroup)}"` : "";
+    const tl = opts && opts.targetLine && opts.targetLine.value !== null && opts.targetLine.value !== undefined && !Number.isNaN(Number(opts.targetLine.value))
+      ? { value: Number(opts.targetLine.value), label: opts.targetLine.label || "目標", color: opts.targetLine.color || "#10b981" }
+      : null;
     const vals = list.map(d => Number(d[valueKey] || 0));
-    const maxVal = Math.max(...vals, 1);
+    const maxVal = Math.max(...vals, tl ? tl.value * 1.08 : 0, 1);
     const bw = cw / Math.max(list.length, 1);
     const barW = Math.max(5, Math.min(24, bw * 0.58));
     const barRx = Math.min(6, barW / 2);
@@ -94,12 +97,21 @@
              `</g>`;
     }).join("");
 
+    const targetSvg = tl
+      ? (() => {
+          const ty = padT + ch - (tl.value / maxVal) * ch;
+          return `<line x1="${padL}" y1="${ty.toFixed(1)}" x2="${W - padR}" y2="${ty.toFixed(1)}" stroke="${tl.color}" stroke-width="1.4" stroke-dasharray="4 3" opacity="0.9" />` +
+                 `<text x="${W - padR}" y="${Math.max(padT + 9, ty - 4).toFixed(1)}" text-anchor="end" fill="${tl.color}" font-size="9.5" font-weight="600">${esc(tl.label)}</text>`;
+        })()
+      : "";
+
     const defaultTip = buildSeriesAvgText(list, [{ key: valueKey, label: "" }], unit, opts);
 
     return `<div class="chart-wrap" id="${containerId}"${syncAttr} data-default-tip="${esc(defaultTip)}">
       <div class="chart-tip">${esc(defaultTip)}</div>
       <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="bar" data-slot-center="1" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${list.length}">
         ${gridLines}
+        ${targetSvg}
         <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
         ${bars}
       </svg>

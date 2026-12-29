@@ -9,6 +9,7 @@ from typing import Any
 from garmin_personal_mcp.config import fmt_duration, read_json
 from garmin_personal_mcp.geocoder import resolve_activity_locations
 from garmin_personal_mcp.strava_client import LABELS, RUN_SPORT_TYPES, TARGETS, slim_strava_activity
+from sport_goals import load_sport_goals
 from starred_prefs import load_starred_prefs
 
 
@@ -382,4 +383,5 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         "poly_enriched": 1,
         "starred_segments": starred_segments,
         "starred_prefs": load_starred_prefs(strava_dir.parent),
+        "sport_goals": load_sport_goals(strava_dir.parent),
     }
