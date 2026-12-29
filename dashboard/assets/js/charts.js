@@ -97,12 +97,12 @@
     const defaultTip = buildSeriesAvgText(list, [{ key: valueKey, label: "" }], unit, opts);
 
     return `<div class="chart-wrap" id="${containerId}"${syncAttr} data-default-tip="${esc(defaultTip)}">
+      <div class="chart-tip">${esc(defaultTip)}</div>
       <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="bar" data-slot-center="1" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${list.length}">
         ${gridLines}
         <line class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
         ${bars}
       </svg>
-      <div class="chart-tip">${esc(defaultTip)}</div>
     </div>`;
   }
 
@@ -214,6 +214,7 @@
     const defaultTip = buildSeriesAvgText(items, seriesList, unit, opts);
 
     return `<div class="chart-wrap" id="${containerId}"${syncAttr} data-default-tip="${esc(defaultTip)}">
+      <div class="chart-tip">${esc(defaultTip)}</div>
       <svg class="chart-svg" viewBox="0 0 ${W} ${H}" data-mode="line" data-slot-center="${slotCenter ? "1" : "0"}" data-w="${W}" data-pad-l="${padL}" data-pad-r="${padR}" data-count="${items.length}">
         <defs>${gradDefs}</defs>
         ${gridLines}
@@ -222,7 +223,6 @@
         ${paths}
         ${hitTargets}
       </svg>
-      <div class="chart-tip">${esc(defaultTip)}</div>
     </div>`;
   }
 
@@ -250,6 +250,7 @@
       </div>`).join("");
 
     return `<div class="chart-wrap donut-panel" id="${containerId}">
+      <div class="chart-tip">點選或滑過類別查看詳細比例</div>
       <div class="donut-hero">
         <svg class="donut-svg" viewBox="0 0 176 176" aria-label="${esc(centerTop)}">
           <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--border)" stroke-width="20" />
@@ -260,7 +261,6 @@
         </svg>
       </div>
       <div class="cat-bars">${rows}</div>
-      <div class="chart-tip">點選或滑過類別查看詳細比例</div>
     </div>`;
   }
 

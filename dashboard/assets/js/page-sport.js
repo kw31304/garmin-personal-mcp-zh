@@ -289,42 +289,21 @@
 
     el.innerHTML = `
       <div id="sub-sp-overview" class="subpanel active">
-        <div class="section-title">近況運動量<span class="section-sub">已同步 ${s.total_activities ?? 0} 筆活動（${esc(s.earliest_date || "—")} ~ ${esc(s.latest_date || "—")}）· 左右滑動卡片切換週／月／年</span></div>
-        <div class="grid-3" id="sp-overview-windows"></div>
+        <div class="section-title">近況運動量<span class="section-sub">已同步 ${s.total_activities ?? 0} 筆活動（${esc(s.earliest_date || "—")} ~ ${esc(s.latest_date || "—")}）· 切換週／月／年並可左右滑動瀏覽</span></div>
+        <div id="sp-overview-windows"></div>
         <div class="section-title">騎乘里程碑<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
         ${rideCardsHtml}
       </div>
 
       <div id="sub-sp-trends" class="subpanel">
-        <div class="grid-2-asym">
-          <div class="card">
-            <div class="chart-head-row">
-              <div class="kpi-label">每週總運動時數（近 12 週）</div>
-              <span class="section-sub">單位：小時</span>
-            </div>
-            ${renderBarChart("chart-weekly", s.weekly_12 || [], {
-              valueKey: "hours", labelKey: "label", color: "#0d9488", unit: "小時",
-              tipFormatter: d => `${d.week_start} 週：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
-            })}
-          </div>
+        <div class="card" id="sp-trend-hours-card"></div>
+        <div class="${(DATA.garmin && DATA.garmin.epoc_summary) ? "grid-2-asym" : ""}" style="margin-top:16px">
           <div class="card">
             <div class="chart-head-row">
               <div class="kpi-label">近 90 天運動種類占比</div>
               <span class="section-sub">${esc(share.range || "—")}</span>
             </div>
             ${renderDonutBreakdown("donut-sport-90d", shareDonutItems, "近 90 天總計", `${shareTotalHrs}h`, `${shareItems.reduce((a, b) => a + Number(b.count || 0), 0)} 次活動`)}
-          </div>
-        </div>
-        <div class="${(DATA.garmin && DATA.garmin.epoc_summary) ? "grid-2" : ""}" style="margin-top:16px">
-          <div class="card">
-            <div class="chart-head-row">
-              <div class="kpi-label">每月總運動時數（近 12 個月）</div>
-              <span class="section-sub">單位：小時</span>
-            </div>
-            ${renderBarChart("chart-monthly", s.monthly_12 || [], {
-              valueKey: "hours", labelKey: "label", color: "#ea580c", unit: "小時",
-              tipFormatter: d => `${d.month}：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
-            })}
           </div>
           ${(DATA.garmin && DATA.garmin.epoc_summary) ? `
             <div class="card">
@@ -388,6 +367,7 @@
       { id: "sp-starred", label: "星號路段", icon: "star" },
     ]);
     GS.sportOverview?.mountWindowCards?.(el.querySelector("#sp-overview-windows"), allActs, s.earliest_date);
+    GS.sportOverview?.mountTrendHoursCard?.(el.querySelector("#sp-trend-hours-card"), s, allActs);
     renderHistoryList();
 
     el.querySelector("#hist-list")?.addEventListener("click", e => {

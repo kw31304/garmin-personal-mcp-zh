@@ -90,6 +90,7 @@
         </span>
       </div>
       <div class="chart-wrap">
+        <div class="chart-tip" id="seg-elev-tip">高度範圍 ${minVal} m ~ ${maxVal} m（長 ${(maxD - minD).toFixed(2)} km）｜移動或拖曳檢視坡度</div>
         <svg class="chart-svg" id="seg-elev-svg" viewBox="0 0 ${W} ${H}" data-pad-l="${padL}" data-pad-r="${padR}" data-w="${W}">
           <defs>
             <linearGradient id="segElevFill" x1="0" y1="0" x2="0" y2="1">
@@ -104,7 +105,6 @@
           <line id="seg-elev-guide" class="chart-guide" x1="0" y1="${padT}" x2="0" y2="${padT + ch}" visibility="hidden" />
           <circle id="seg-elev-dot" cx="0" cy="0" r="5" fill="var(--card)" stroke="#38bdf8" stroke-width="2.5" visibility="hidden" />
         </svg>
-        <div class="chart-tip" id="seg-elev-tip">高度範圍 ${minVal} m ~ ${maxVal} m（長 ${(maxD - minD).toFixed(2)} km）｜移動或拖曳檢視坡度</div>
       </div>
     `;
   }

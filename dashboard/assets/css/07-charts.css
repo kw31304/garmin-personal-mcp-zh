@@ -141,7 +141,7 @@
 .svg-pt .pt-ring { opacity: 0; pointer-events: none; transition: opacity 0.12s ease; }
 .svg-pt.active .pt-ring { opacity: 1; }
 .chart-tip {
-  margin-top: 10px;
+  margin: 4px 0 8px;
   min-height: 34px;
   display: flex;
   align-items: center;
@@ -280,7 +280,7 @@
 }
 .body-import-status.is-error { background: rgba(225, 29, 72, 0.12); color: var(--rose); }
 
-/* ---------------- 運動總覽週／月可滑動統計卡片 ---------------- */
+/* ---------------- 運動總覽週／月／年切換與可滑動統計卡片 ---------------- */
 .ov-swipe-card {
   position: relative;
   overflow: hidden;
@@ -288,7 +288,21 @@
   user-select: none;
   -webkit-user-select: none;
 }
-.ov-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ov-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.ov-card-controls { display: inline-flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
+.ov-mode-switch {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  border-radius: 999px; border: 1px solid var(--seg-border); background: var(--seg-bg);
+}
+.ov-mode-btn {
+  appearance: none; border: none; background: transparent; color: var(--muted);
+  border-radius: 999px; padding: 3px 10px; font-size: 0.75rem; font-weight: 600;
+  line-height: 1.3; cursor: pointer; transition: background-color 0.14s ease, color 0.14s ease;
+}
+.ov-mode-btn:hover { color: var(--text); }
+.ov-mode-btn.active {
+  background: var(--seg-active-bg); color: var(--seg-active-text);
+}
 .ov-card-nav { display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; }
 .ov-card-btn {
   appearance: none; width: 26px; height: 26px; border-radius: 999px;
