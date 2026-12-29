@@ -31,8 +31,8 @@ def normalize_sport_goals(raw: Any) -> list[dict[str, Any]]:
             continue
         period = str(item.get("period") or "").strip().lower()
         metric = str(item.get("metric") or "").strip().lower()
-        sport = str(item.get("sport") or "ALL").strip()[:40] or "ALL"
-        if period not in VALID_PERIODS or metric not in VALID_METRICS:
+        sport = str(item.get("sport") or "").strip()[:40]
+        if period not in VALID_PERIODS or metric not in VALID_METRICS or not sport or sport.upper() == "ALL":
             continue
         try:
             target = float(item.get("target"))

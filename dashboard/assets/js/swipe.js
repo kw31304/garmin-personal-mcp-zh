@@ -113,7 +113,15 @@
         const switched = (dx > 48 || (fast && dx > 0))
           ? (canPrev() && onPrev(snapMeta))
           : ((dx < -48 || (fast && dx < 0)) ? (canNext() && onNext(snapMeta)) : false);
-        if (!switched) bounceBack(elToReset);
+        if (switched) {
+          if (elToReset) {
+            elToReset.style.transition = "";
+            elToReset.style.transform = "";
+            elToReset.style.opacity = "";
+          }
+        } else {
+          bounceBack(elToReset);
+        }
       }
     };
 

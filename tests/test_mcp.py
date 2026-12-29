@@ -1481,16 +1481,16 @@ class VercelCloudTests(unittest.TestCase):
                     {"period": "week", "sport": "RUN", "metric": "distance_km", "target": 20},
                     {"period": "year", "sport": "WeightTraining", "metric": "count", "target": 60},
                     {"period": "week", "sport": "ALL", "metric": "hours", "target": 8},
-                    {"period": "invalid", "sport": "ALL", "metric": "hours", "target": 5},
+                    {"period": "invalid", "sport": "Ride", "metric": "hours", "target": 5},
                     {"period": "month", "sport": "Run", "metric": "distance_km", "target": -10},
                 ],
             )
-            self.assertEqual(len(saved), 5)
+            self.assertEqual(len(saved), 4)
             self.assertEqual(saved[1]["target"], 8000)
             self.assertEqual(saved[3]["sport"], "WeightTraining")
 
             strava_agg = agg_strava.aggregate_strava(data_dir, date(2026, 12, 29))
-            self.assertEqual(len(strava_agg["sport_goals"]), 5)
+            self.assertEqual(len(strava_agg["sport_goals"]), 4)
 
             fake_store = MagicMock()
             fake_store.hydrate_data_dir.return_value = False
@@ -1514,7 +1514,7 @@ class VercelCloudTests(unittest.TestCase):
                 client.post("/login", data={"passcode": "pw123", "next": "/sport.html"})
                 r_get = client.get("/api/sport-goals")
                 self.assertEqual(r_get.status_code, 200)
-                self.assertEqual(len(r_get.json()["goals"]), 5)
+                self.assertEqual(len(r_get.json()["goals"]), 4)
 
                 r_post = client.post(
                     "/api/sport-goals",

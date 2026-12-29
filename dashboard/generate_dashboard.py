@@ -31,8 +31,7 @@ PAGES: list[tuple[str, str, str, str, str]] = [
 
 PAGE_SUBTABS: dict[str, list[tuple[str, str, str | None]]] = {
     "sport": [
-        ("sp-overview", "總覽里程碑", "flag"),
-        ("sp-trends", "趨勢圖表", "trending-up"),
+        ("sp-overview", "總覽與趨勢", "trending-up"),
         ("sp-history", "歷史活動清單", "list"),
         ("sp-records", "運動統計與最佳", "trophy"),
         ("sp-starred", "星號路段", "star"),

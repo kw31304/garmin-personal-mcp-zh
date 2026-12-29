@@ -21,7 +21,8 @@
   function loadHistoryState() {
     const params = typeof URLSearchParams === "function" ? new URLSearchParams(location.search || "") : null;
     if (params) {
-      if (params.has("sub") && params.get("sub")) ssSet("gs_subtab_sport", params.get("sub"));
+      const subParam = params.get("sub");
+      if (subParam) ssSet("gs_subtab_sport", subParam === "sp-trends" ? "sp-overview" : subParam);
       if (params.has("q")) ssSet("gs_hist_q", params.get("q") || "");
       if (params.get("all") === "1") ssSet("gs_hist_ym", "");
     }
@@ -289,14 +290,8 @@
 
     el.innerHTML = `
       <div id="sub-sp-overview" class="subpanel active">
-        <div class="section-title">近況運動量<span class="section-sub">已同步 ${s.total_activities ?? 0} 筆活動（${esc(s.earliest_date || "—")} ~ ${esc(s.latest_date || "—")}）· 切換週／月／年並可左右滑動瀏覽</span></div>
+        <div class="section-title">近況與趨勢<span class="section-sub">已同步 ${s.total_activities ?? 0} 筆活動（${esc(s.earliest_date || "—")} ~ ${esc(s.latest_date || "—")}）· 切換週／月／年並可左右滑動瀏覽</span></div>
         <div id="sp-overview-windows"></div>
-        <div class="section-title">騎乘里程碑<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
-        ${rideCardsHtml}
-      </div>
-
-      <div id="sub-sp-trends" class="subpanel">
-        <div class="card" id="sp-trend-hours-card"></div>
         <div class="${(DATA.garmin && DATA.garmin.epoc_summary) ? "grid-2-asym" : ""}" style="margin-top:16px">
           <div class="card">
             <div class="chart-head-row">
@@ -333,7 +328,9 @@
       </div>
 
       <div id="sub-sp-records" class="subpanel">
-        <div class="grid-2">
+        <div class="section-title" style="margin-top:0">騎乘里程碑<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
+        ${rideCardsHtml}
+        <div class="grid-2" style="margin-top:16px">
           <div class="card table-wrap">
             <div class="section-title" style="margin-top:0">各運動項目累計<span class="section-sub">Strava 全部歷史</span></div>
             <table>
@@ -360,14 +357,12 @@
 
     bindChartTips(el);
     bindSubtabs(el, [
-      { id: "sp-overview", label: "總覽里程碑", icon: "flag" },
-      { id: "sp-trends", label: "趨勢圖表", icon: "trending-up" },
+      { id: "sp-overview", label: "總覽與趨勢", icon: "trending-up" },
       { id: "sp-history", label: "歷史活動清單", icon: "list" },
       { id: "sp-records", label: "運動統計與最佳", icon: "trophy" },
       { id: "sp-starred", label: "星號路段", icon: "star" },
     ]);
-    GS.sportOverview?.mountWindowCards?.(el.querySelector("#sp-overview-windows"), allActs, s.earliest_date);
-    GS.sportOverview?.mountTrendHoursCard?.(el.querySelector("#sp-trend-hours-card"), s, allActs);
+    GS.sportOverview?.mountWindowCards?.(el.querySelector("#sp-overview-windows"), allActs, s.earliest_date, s);
     renderHistoryList();
 
     el.querySelector("#hist-list")?.addEventListener("click", e => {

@@ -14,7 +14,6 @@
     count: { label: "次數", unit: "次", step: "1", placeholder: "例：12" },
   };
   const SPORT_GROUPS = {
-    ALL: { label: "全部運動", types: null },
     CYCLING: { label: "騎乘（含室內）", types: new Set(["Ride", "VirtualRide", "GravelRide", "EBikeRide", "MountainBikeRide"]) },
     RUN: { label: "跑步（含室內/越野）", types: new Set(["Run", "TrailRun", "VirtualRun"]) },
     SWIM: { label: "游泳", types: new Set(["Swim"]) },
@@ -41,7 +40,7 @@
   }
 
   function matchesGoalSport(act, sportKey) {
-    if (!sportKey || sportKey === "ALL") return true;
+    if (!sportKey) return false;
     const t = String(act?.type || act?.sport_type || "");
     const grp = SPORT_GROUPS[sportKey];
     if (grp && grp.types) return grp.types.has(t);
@@ -50,7 +49,7 @@
 
   function formatGoalSpec(goal) {
     const periodLabel = PERIOD_LABELS[goal?.period] || "每月";
-    const sportLabel = SPORT_GROUPS[goal?.sport]?.label || String(goal?.sport || "全部運動");
+    const sportLabel = SPORT_GROUPS[goal?.sport]?.label || String(goal?.sport || "騎乘（含室內）");
     const m = METRIC_META[goal?.metric] || METRIC_META.distance_km;
     const tgt = Number(goal?.target || 0);
     const tgtText = (goal?.metric === "elevation_m" || goal?.metric === "count")
@@ -88,22 +87,23 @@
   }
 
   function getSportGoals() {
+    const filterValid = arr => (Array.isArray(arr) ? arr.filter(g => g && g.sport && String(g.sport).toUpperCase() !== "ALL") : []);
     const remote = DATA.strava && DATA.strava.sport_goals;
     if (location && location.protocol === "file:") {
       try {
         const raw = localStorage.getItem(LS_SPORT_GOALS_KEY);
         if (raw !== null) {
           const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed)) return parsed;
+          if (Array.isArray(parsed)) return filterValid(parsed);
         }
       } catch (_) {}
     }
-    if (Array.isArray(remote)) return remote;
+    if (Array.isArray(remote)) return filterValid(remote);
     try {
       const raw = localStorage.getItem(LS_SPORT_GOALS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) return parsed;
+        if (Array.isArray(parsed)) return filterValid(parsed);
       }
     } catch (_) {}
     return [];
@@ -199,7 +199,7 @@
               <input class="input-ctl" id="gs-goal-val" type="number" step="1" min="0.1" inputmode="decimal" placeholder="目標值，例：500" aria-label="目標數值" />
               <button type="button" class="btn btn-sm settings-goal-addbtn" id="gs-goal-add">＋ 新增目標</button>
             </div>
-            <div class="kpi-foot settings-hint">儲存後將於「運動統計 → 總覽里程碑」依週期即時計算達成進度。</div>
+            <div class="kpi-foot settings-hint">儲存後將於「運動統計 → 總覽與趨勢」依週期即時計算達成進度。</div>
 
             <div class="body-import-status" id="gs-settings-status" hidden></div>
             <div class="settings-actions">
@@ -277,7 +277,7 @@
         return false;
       }
       const period = gPeriodEl?.value || "month";
-      const sport = gSportEl?.value || "ALL";
+      const sport = gSportEl?.value || "CYCLING";
       const metric = gMetricEl?.value || "distance_km";
       const norm = (metric === "elevation_m" || metric === "count")
         ? Math.round(num)
