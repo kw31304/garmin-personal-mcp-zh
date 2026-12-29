@@ -1,115 +1,22 @@
-/* 運動統計「總覽與趨勢」週／月／年切換、運動目標進度與時數趨勢圖表模組 */
+/* 運動統計「總覽與趨勢」週／月／年切換、運動目標圓環進度與多指標趨勢圖表模組 */
 (() => {
   const GS = (window.GS = window.GS || {});
   const { esc, ico, ssGet, ssSet } = GS.core;
   const { bindHorizontalSwipe } = GS.swipe;
-
-  const KIND_META = {
-    week: { label: "週", icon: "bike", spanHint: "週一～週日", ssKey: "gs_sp_ov_week_off" },
-    month: { label: "月", icon: "calendar", spanHint: "1 號～月底", ssKey: "gs_sp_ov_month_off" },
-    year: { label: "年", icon: "trophy", spanHint: "1/1～12/31", ssKey: "gs_sp_ov_year_off" },
-  };
-  const KIND_ORDER = ["week", "month", "year"];
-
-  function fmtLocalIso(d) {
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-  }
-
-  function parseIsoDate(iso) {
-    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
-    if (!m) return null;
-    return new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
-  }
-
-  function computeWindowStats(acts, startIso, endIso) {
-    let sec = 0, km = 0, elev = 0, count = 0;
-    for (const a of acts) {
-      const d = a.date || (a.start_date_local || "").slice(0, 10);
-      if (d >= startIso && d <= endIso) {
-        count += 1;
-        sec += Number(a.moving_seconds || 0);
-        km += Number(a.distance_km || 0);
-        elev += Number(a.elevation_gain_m || 0);
-      }
-    }
-    return {
-      range: `${startIso} ~ ${endIso}`,
-      hours: (sec / 3600).toFixed(1),
-      km: km.toFixed(1),
-      elevation_m: Math.round(elev),
-      count,
-    };
-  }
-
-  function getWeekBounds(offset) {
-    const now = new Date();
-    const dow = (now.getDay() + 6) % 7;
-    const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow + offset * 7);
-    const sun = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 6);
-    const title = offset === 0
-      ? "本週"
-      : (offset === -1 ? "上週" : `前 ${Math.abs(offset)} 週`);
-    return { startIso: fmtLocalIso(mon), endIso: fmtLocalIso(sun), title };
-  }
-
-  function getMonthBounds(offset) {
-    const now = new Date();
-    const mStart = new Date(now.getFullYear(), now.getMonth() + offset, 1);
-    const mEnd = new Date(now.getFullYear(), now.getMonth() + offset + 1, 0);
-    const title = `${mStart.getFullYear()} 年 ${mStart.getMonth() + 1} 月`;
-    return { startIso: fmtLocalIso(mStart), endIso: fmtLocalIso(mEnd), title };
-  }
-
-  function getYearBounds(offset) {
-    const yr = new Date().getFullYear() + offset;
-    const title = `${yr} 年`;
-    return { startIso: `${yr}-01-01`, endIso: `${yr}-12-31`, title };
-  }
-
-  function boundsFor(kind, offset) {
-    if (kind === "month") return getMonthBounds(offset);
-    if (kind === "year") return getYearBounds(offset);
-    return getWeekBounds(offset);
-  }
-
-  function computeGoalActual(acts, startIso, endIso, goal) {
-    const matchFn = GS.settingsModal?.matchesGoalSport || ((a, sp) => !sp || sp === "ALL" || (a.type || "") === sp);
-    let sec = 0, km = 0, elev = 0, count = 0;
-    for (const a of acts) {
-      const d = a.date || (a.start_date_local || "").slice(0, 10);
-      if (d < startIso || d > endIso) continue;
-      if (!matchFn(a, goal.sport)) continue;
-      count += 1;
-      sec += Number(a.moving_seconds || 0);
-      km += Number(a.distance_km || 0);
-      elev += Number(a.elevation_gain_m || 0);
-    }
-    if (goal.metric === "elevation_m") return Math.round(elev);
-    if (goal.metric === "hours") return Math.round((sec / 3600) * 10) / 10;
-    if (goal.metric === "count") return count;
-    return Math.round(km * 10) / 10;
-  }
-
-  function offsetFromTrendItem(kind, item) {
-    if (!item) return null;
-    const now = new Date();
-    if (kind === "week") {
-      const targetMon = parseIsoDate(item.week_start);
-      if (!targetMon) return null;
-      const dow = (now.getDay() + 6) % 7;
-      const curMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow);
-      const tUtc = Date.UTC(targetMon.getFullYear(), targetMon.getMonth(), targetMon.getDate());
-      const cUtc = Date.UTC(curMon.getFullYear(), curMon.getMonth(), curMon.getDate());
-      return Math.round((tUtc - cUtc) / (7 * 86400000));
-    }
-    if (kind === "month") {
-      const m = /^(\d{4})-(\d{2})$/.exec(String(item.month || ""));
-      if (!m) return null;
-      return (Number(m[1]) - now.getFullYear()) * 12 + (Number(m[2]) - 1 - now.getMonth());
-    }
-    const yr = Number(item.year);
-    return Number.isFinite(yr) ? (yr - now.getFullYear()) : null;
-  }
+  const {
+    KIND_META,
+    KIND_ORDER,
+    TREND_METRIC_META,
+    TREND_METRIC_ORDER,
+    TREND_BAR_COUNT,
+    parseIsoDate,
+    boundsFor,
+    computeWindowStats,
+    computeGoalActual,
+    offsetFromTrendItem,
+    buildTrendItems,
+    formatTrendRangeLabel,
+  } = GS.sportOverviewData;
 
   function renderPeriodGoalsHtml(acts, startIso, endIso, periodKind) {
     const allGoals = GS.settingsModal?.getSportGoals?.() || [];
@@ -170,68 +77,38 @@
     return `<div class="ov-goals-slot"><div class="ov-goals-wrap">${rings}</div></div>`;
   }
 
-  function buildYearlyTrend(acts) {
-    const byYear = new Map();
-    for (const a of Array.isArray(acts) ? acts : []) {
-      const yr = String(a.date || a.start_date_local || "").slice(0, 4);
-      if (!/^\d{4}$/.test(yr)) continue;
-      if (!byYear.has(yr)) byYear.set(yr, { sec: 0, km: 0, count: 0 });
-      const cur = byYear.get(yr);
-      cur.sec += Number(a.moving_seconds || 0);
-      cur.km += Number(a.distance_km || 0);
-      cur.count += 1;
-    }
-    return [...byYear.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([yr, v]) => ({
-        year: yr,
-        label: `${yr}年`,
-        hours: Math.round((v.sec / 3600) * 10) / 10,
-        km: Math.round(v.km * 10) / 10,
-        count: v.count,
-      }));
-  }
-
   function mountWindowCards(container, acts, earliestDate, stravaData) {
     if (!container) return;
     const list = Array.isArray(acts) ? acts : [];
-    const s = stravaData || {};
-    const yearly = buildYearlyTrend(list);
     const minIso = parseIsoDate(earliestDate) ? String(earliestDate).slice(0, 10) : "";
 
-    const trendSpecs = {
-      week: {
-        title: "每週運動時數（近 12 週）",
-        chartId: "chart-weekly",
-        items: s.weekly_12 || [],
-        color: "#0d9488",
-        tipFormatter: d => `${d.week_start} 週：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
-        matchFn: (d, startIso) => d.week_start === startIso,
-      },
-      month: {
-        title: "每月運動時數（近 12 個月）",
-        chartId: "chart-monthly",
-        items: s.monthly_12 || [],
-        color: "#ea580c",
-        tipFormatter: d => `${d.month}：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
-        matchFn: (d, startIso) => d.month === startIso.slice(0, 7),
-      },
-      year: {
-        title: "每年運動時數（歷年累計）",
-        chartId: "chart-yearly",
-        items: yearly,
-        color: "#4f46e5",
-        tipFormatter: d => `${d.year} 年：${d.hours} 小時｜${d.km} km（${d.count} 次）`,
-        matchFn: (d, startIso) => String(d.year) === startIso.slice(0, 4),
-      },
+    const trendMeta = {
+      week: { prefix: "每週運動", chartId: "chart-weekly", color: "#0d9488", matchFn: (d, startIso) => d.week_start === startIso },
+      month: { prefix: "每月運動", chartId: "chart-monthly", color: "#ea580c", matchFn: (d, startIso) => d.month === startIso.slice(0, 7) },
+      year: { prefix: "每年運動", chartId: "chart-yearly", color: "#4f46e5", matchFn: (d, startIso) => String(d.year) === startIso.slice(0, 4) },
     };
 
     const savedKind = ssGet("gs_sp_ov_kind");
     let kind = KIND_META[savedKind] ? savedKind : "week";
+    const savedMetric = ssGet("gs_sp_ov_metric");
+    let metricKey = TREND_METRIC_META[savedMetric] ? savedMetric : "hours";
+
     const offsets = {
       week: Math.min(0, Number(ssGet(KIND_META.week.ssKey) || 0) || 0),
       month: Math.min(0, Number(ssGet(KIND_META.month.ssKey) || 0) || 0),
       year: Math.min(0, Number(ssGet(KIND_META.year.ssKey) || 0) || 0),
+    };
+    const chartEndOffsets = { week: 0, month: 0, year: 0 };
+
+    const syncChartWindowToOffset = k => {
+      const off = offsets[k];
+      const prevEnd = chartEndOffsets[k];
+      let nextEnd = prevEnd;
+      if (off < nextEnd - TREND_BAR_COUNT + 1) nextEnd = off + TREND_BAR_COUNT - 1;
+      if (off > nextEnd) nextEnd = off;
+      nextEnd = Math.min(0, nextEnd);
+      chartEndOffsets[k] = nextEnd;
+      return nextEnd !== prevEnd;
     };
 
     const canPrev = () => !minIso || boundsFor(kind, offsets[kind]).startIso > minIso;
@@ -269,16 +146,28 @@
     if (!hostEl || !paneEl || !trendZoneEl) return;
 
     let animTimer = null;
+    let activeTrendItems = [];
 
-    const updateMatchHighlight = startIso => {
-      const sp = trendSpecs[kind];
-      const matchIdx = (sp.items || []).findIndex(d => sp.matchFn(d, startIso));
+    const updateMatchHighlight = (startIso, syncActive = false) => {
+      const tm = trendMeta[kind];
+      const matchIdx = activeTrendItems.findIndex(d => tm.matchFn(d, startIso));
       trendZoneEl.querySelectorAll(".svg-pt").forEach((pt, idx) => {
         pt.classList.toggle("is-period-match", idx === matchIdx);
       });
+      if (syncActive) {
+        const wrap = trendZoneEl.querySelector(".chart-wrap");
+        const svg = wrap && wrap.querySelector(".chart-svg");
+        if (wrap && svg && svg.classList.contains("has-active")) {
+          if (matchIdx >= 0 && typeof wrap._activateIdx === "function") {
+            wrap._activateIdx(matchIdx, { skipSelect: true });
+          } else if (typeof wrap._resetTip === "function") {
+            wrap._resetTip();
+          }
+        }
+      }
     };
 
-    const renderUpper = (dir = "") => {
+    const renderUpper = (dir = "", syncActive = false) => {
       const meta = KIND_META[kind];
       const { startIso, endIso, title } = boundsFor(kind, offsets[kind]);
       const stats = computeWindowStats(list, startIso, endIso);
@@ -299,9 +188,25 @@
       paneEl.style.opacity = "";
       paneEl.style.removeProperty("--enter-x");
       paneEl.innerHTML = `
-        <div class="kpi-val" style="margin-top:10px">${stats.hours}<span class="kpi-unit">小時</span></div>
-        <div class="kpi-foot">${stats.count} 次活動 · ${stats.km} km · 爬升 ${stats.elevation_m.toLocaleString()} m</div>
-        <div class="kpi-foot" style="margin-top:4px;opacity:0.78;font-size:0.72rem">${esc(stats.range)}（${meta.spanHint}）</div>
+        <div class="ov-stat-grid">
+          <div class="ov-stat-card" title="運動時數" aria-label="運動時數 ${stats.hours} 小時">
+            <span class="kpi-ico-chip tint-garmin">${ico("clock")}</span>
+            <div class="ov-stat-val"><strong>${stats.hours}</strong><span>小時</span></div>
+          </div>
+          <div class="ov-stat-card" title="運動距離" aria-label="運動距離 ${stats.km} 公里">
+            <span class="kpi-ico-chip tint-strava">${ico("route")}</span>
+            <div class="ov-stat-val"><strong>${stats.km}</strong><span>km</span></div>
+          </div>
+          <div class="ov-stat-card" title="總爬升" aria-label="總爬升 ${stats.elevation_m.toLocaleString()} 公尺">
+            <span class="kpi-ico-chip tint-amber">${ico("mountain")}</span>
+            <div class="ov-stat-val"><strong>${stats.elevation_m.toLocaleString()}</strong><span>m</span></div>
+          </div>
+          <div class="ov-stat-card" title="活動次數" aria-label="活動次數 ${stats.count} 次">
+            <span class="kpi-ico-chip tint-green">${ico("hash")}</span>
+            <div class="ov-stat-val"><strong>${stats.count}</strong><span>次</span></div>
+          </div>
+        </div>
+        <div class="kpi-foot" style="margin-top:6px;opacity:0.78;font-size:0.72rem">${esc(stats.range)}（${meta.spanHint}）</div>
         ${renderPeriodGoalsHtml(list, startIso, endIso, kind)}`;
 
       paneEl.querySelectorAll("[data-ov-goal-cfg]").forEach(btn => {
@@ -322,32 +227,97 @@
         }, 260);
       }
 
-      updateMatchHighlight(startIso);
+      updateMatchHighlight(startIso, syncActive);
     };
 
-    const renderTrendChart = () => {
-      const sp = trendSpecs[kind];
-      const chartHtml = GS.charts ? GS.charts.renderBarChart(sp.chartId, sp.items, {
-        valueKey: "hours",
+    const renderTrendChart = (restoreActive = false) => {
+      const tm = trendMeta[kind];
+      const mm = TREND_METRIC_META[metricKey] || TREND_METRIC_META.hours;
+      activeTrendItems = buildTrendItems(kind, list, chartEndOffsets[kind], stravaData);
+      const vals = activeTrendItems.map(d => Number(d[metricKey] || 0));
+      const avgVal = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 0;
+      const avgStr = metricKey === "elevation_m"
+        ? Math.round(avgVal).toLocaleString()
+        : (metricKey === "hours" ? avgVal.toFixed(2) : avgVal.toFixed(1));
+      const avgLabel = kind === "week" ? "週平均" : (kind === "month" ? "月平均" : "年平均");
+
+      const refLines = [];
+      if (avgVal > 0) {
+        refLines.push({
+          value: avgVal,
+          label: `${avgLabel} ${avgStr} ${mm.unit}`,
+          color: "var(--muted)",
+          dash: "5 4",
+          align: "start",
+        });
+      }
+      const goalMetric = metricKey === "km" ? "distance_km" : metricKey;
+      const goalColors = ["#10b981", "#0284c7", "#d97706"];
+      const allGoals = GS.settingsModal?.getSportGoals?.() || [];
+      const matchingGoals = allGoals.filter(g => g && g.period === kind && g.metric === goalMetric && Number(g.target) > 0);
+      const fmtSpec = GS.settingsModal?.formatGoalSpec;
+      matchingGoals.forEach((g, idx) => {
+        const f = fmtSpec ? fmtSpec(g) : { sportLabel: g.sport, tgtText: String(g.target), unit: mm.unit };
+        const shortSport = String(f.sportLabel || "").replace(/（.*?）/g, "").replace(/\s*\(.*?\)/g, "").trim();
+        refLines.push({
+          value: Number(g.target),
+          label: `${shortSport ? `${shortSport} ` : ""}目標 ${f.tgtText} ${f.unit}`,
+          color: goalColors[idx % goalColors.length],
+          dash: "4 3",
+          align: "end",
+        });
+      });
+
+      const maxVal = Math.max(...vals, ...refLines.map(r => r.value * 1.08), 1);
+      const padL = maxVal >= 10000 ? 48 : (maxVal >= 1000 ? 42 : 36);
+      const rangeLbl = formatTrendRangeLabel(kind, activeTrendItems);
+      const titleText = `${tm.prefix}${mm.noun}${rangeLbl ? `（${rangeLbl}）` : ""}`;
+
+      const chartHtml = GS.charts ? GS.charts.renderBarChart(tm.chartId, activeTrendItems, {
+        valueKey: metricKey,
         labelKey: "label",
-        color: sp.color,
-        unit: "小時",
-        tipFormatter: sp.tipFormatter,
+        color: tm.color,
+        unit: mm.unit,
+        padL,
+        fixedTip: true,
+        refLines,
+        avgFormatter: () => (vals.length ? `${avgLabel}：${avgStr} ${mm.unit}` : `${avgLabel}：—`),
+        tipFormatter: d => {
+          const head = kind === "week" ? `${d.week_start} 週` : (kind === "month" ? d.month : `${d.year} 年`);
+          return `${head}：${d.hours} 小時｜${d.km} km｜爬升 ${Math.round(d.elevation_m || 0).toLocaleString()} m（${d.count} 次）`;
+        },
       }) : "";
+
+      const metricBtns = TREND_METRIC_ORDER.map(mk => {
+        const on = mk === metricKey;
+        return `<button type="button" class="ov-mode-btn${on ? " active" : ""}" data-ov-metric="${mk}" aria-pressed="${on ? "true" : "false"}">${TREND_METRIC_META[mk].label}</button>`;
+      }).join("");
+
       trendZoneEl.innerHTML = `
         <div class="chart-head-row">
-          <div class="kpi-label">${esc(sp.title)}</div>
-          <span class="section-sub">單位：小時</span>
+          <div class="kpi-label">${esc(titleText)}</div>
+          <div class="ov-mode-switch" role="group" aria-label="切換圖表指標">${metricBtns}</div>
         </div>
         ${chartHtml}`;
+
+      trendZoneEl.querySelectorAll("[data-ov-metric]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          const nextMetric = btn.dataset.ovMetric;
+          if (!TREND_METRIC_META[nextMetric] || nextMetric === metricKey) return;
+          const wasActive = Boolean(trendZoneEl.querySelector(".chart-svg.has-active"));
+          metricKey = nextMetric;
+          ssSet("gs_sp_ov_metric", metricKey);
+          renderTrendChart(wasActive);
+        });
+      });
 
       if (GS.charts) {
         GS.charts.bindChartTips(trendZoneEl);
         const wrap = trendZoneEl.querySelector(".chart-wrap");
         if (wrap) {
           wrap._onSelect = idx => {
-            const item = (sp.items || [])[idx];
-            const targetOff = offsetFromTrendItem(kind, item);
+            const targetOff = offsetFromTrendItem(kind, activeTrendItems[idx]);
             if (targetOff === null || targetOff > 0 || targetOff === offsets[kind]) return;
             offsets[kind] = targetOff;
             ssSet(KIND_META[kind].ssKey, targetOff);
@@ -357,14 +327,24 @@
       }
       const { startIso } = boundsFor(kind, offsets[kind]);
       updateMatchHighlight(startIso);
+      if (restoreActive) {
+        const matchIdx = activeTrendItems.findIndex(d => tm.matchFn(d, startIso));
+        const wrap = trendZoneEl.querySelector(".chart-wrap");
+        if (wrap && matchIdx >= 0 && typeof wrap._activateIdx === "function") {
+          wrap._activateIdx(matchIdx, { skipSelect: true });
+        }
+      }
     };
 
     const step = delta => {
       if (delta < 0 && !canPrev()) return false;
       if (delta > 0 && !canNext()) return false;
+      const wasActive = Boolean(trendZoneEl.querySelector(".chart-svg.has-active"));
       offsets[kind] += delta;
       ssSet(KIND_META[kind].ssKey, offsets[kind]);
-      renderUpper(delta < 0 ? "prev" : "next");
+      const rangeChanged = syncChartWindowToOffset(kind);
+      renderUpper(delta < 0 ? "prev" : "next", true);
+      if (rangeChanged) renderTrendChart(wasActive);
       return true;
     };
 
@@ -375,6 +355,7 @@
         if (!KIND_META[nextKind] || nextKind === kind) return;
         kind = nextKind;
         ssSet("gs_sp_ov_kind", kind);
+        syncChartWindowToOffset(kind);
         renderUpper("");
         renderTrendChart();
       });
@@ -416,6 +397,7 @@
       },
     });
 
+    syncChartWindowToOffset(kind);
     renderUpper("");
     renderTrendChart();
   }

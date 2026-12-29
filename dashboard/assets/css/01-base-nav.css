@@ -1,5 +1,5 @@
 /* ---------------- 基礎排版、溫潤環境背景與頂部導覽列 ---------------- */
-* { box-sizing: border-box; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html {
   min-height: 100%;
   overflow-x: clip;

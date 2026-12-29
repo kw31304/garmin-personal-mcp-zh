@@ -126,8 +126,12 @@
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  outline: none;
   cursor: crosshair;
 }
+.svg-pt { -webkit-tap-highlight-color: transparent; outline: none; }
 .chart-guide {
   stroke: var(--ink-solid);
   stroke-width: 1.2;

@@ -159,3 +159,46 @@
 [data-theme="dark"] .badge-today { background: rgba(251, 113, 41, 0.22); color: #fdba74; }
 
 .empty-note { color: var(--muted); font-size: 0.88rem; padding: 14px 0; }
+
+/* 總覽四格迷你統計卡片 */
+.ov-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+@media (min-width: 640px) {
+  .ov-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+}
+.ov-stat-card {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 9px 11px;
+  border-radius: 14px;
+  background: var(--card-inner);
+  border: 1px solid var(--card-border);
+  min-width: 0;
+}
+.ov-stat-card .kpi-ico-chip { width: 28px; height: 28px; }
+.ov-stat-val {
+  display: flex;
+  align-items: baseline;
+  gap: 4px;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ov-stat-val strong {
+  font-size: 1.06rem;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.ov-stat-val span {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+}
