@@ -96,7 +96,7 @@
           </div>
           <div class="card">
             <div class="kpi-head">
-              <span class="kpi-ico-chip tint-garmin">✦</span>
+              <span class="kpi-ico-chip tint-garmin">${ico("footprints")}</span>
               <div class="kpi-label">日均步數與壓力</div>
             </div>
             <div class="kpi-val">${rec.avg_steps != null ? rec.avg_steps.toLocaleString() : '<span style="color:var(--muted)">尚無資料</span>'}<span class="kpi-unit">${rec.avg_steps != null ? "步" : ""}</span></div>
@@ -148,7 +148,7 @@
             </div>
             <div class="card">
               <div class="kpi-head">
-                <span class="kpi-ico-chip tint-green">⚖</span>
+                <span class="kpi-ico-chip tint-green">${ico("scale")}</span>
                 <div class="kpi-label">急慢性負荷比（ACWR）</div>
               </div>
               <div class="kpi-val" style="color:${g.epoc_summary.acwr !== null ? (g.epoc_summary.acwr > 1.5 ? "var(--rose)" : g.epoc_summary.acwr >= 0.8 ? "var(--green)" : "var(--amber)") : "var(--muted)"}">${g.epoc_summary.acwr ?? "—"}</div>
@@ -156,7 +156,7 @@
             </div>
             <div class="card">
               <div class="kpi-head">
-                <span class="kpi-ico-chip tint-amber">⚡</span>
+                <span class="kpi-ico-chip tint-amber">${ico("zap")}</span>
                 <div class="kpi-label">最新單日 EPOC 負荷</div>
               </div>
               <div class="kpi-val" style="color:var(--amber)">${g.epoc_summary.latest_epoc ?? "—"}</div>

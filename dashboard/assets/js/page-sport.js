@@ -79,6 +79,7 @@
     }
     HIST_PAGE = 1;
     saveHistoryState();
+    GS.sportMilestones?.bindCards?.(el, allActs, rh, runPbs);
     renderHistoryList();
   }
 
@@ -242,49 +243,10 @@
     const s = DATA.strava || {};
     const rh = s.ride_highlights;
 
-    const rideCardsHtml = (rh && rh.longest_ride && rh.biggest_climb) ? `
-      <div class="grid-4">
-        <div class="card">
-          <div class="kpi-head">
-            <span class="kpi-ico-chip tint-strava">${ico("bike")}</span>
-            <div class="kpi-label">生涯騎乘總計</div>
-          </div>
-          <div class="kpi-val">${Number(rh.total_km || 0).toLocaleString()}<span class="kpi-unit">km</span></div>
-          <div class="kpi-foot">${rh.total_count || 0} 次 · ${Number(rh.total_hours || 0).toLocaleString()} 小時 · 爬升 ${Number(rh.total_elevation_m || 0).toLocaleString()} m</div>
-        </div>
-        <div class="card">
-          <div class="kpi-head">
-            <span class="kpi-ico-chip tint-garmin">${ico("calendar")}</span>
-            <div class="kpi-label">單次最長距離</div>
-          </div>
-          <div class="kpi-val" style="color:var(--strava)">${rh.longest_ride.distance_km}<span class="kpi-unit">km</span></div>
-          <div class="kpi-foot">${actLink(rh.longest_ride)}${fitLink(rh.longest_ride)}（${esc(rh.longest_ride.date)}，${esc(rh.longest_ride.moving_time)}）</div>
-        </div>
-        <div class="card">
-          <div class="kpi-head">
-            <span class="kpi-ico-chip tint-amber">▲</span>
-            <div class="kpi-label">單次最大爬升</div>
-          </div>
-          <div class="kpi-val" style="color:var(--amber)">${rh.biggest_climb.elevation_gain_m}<span class="kpi-unit">m</span></div>
-          <div class="kpi-foot">${actLink(rh.biggest_climb)}${fitLink(rh.biggest_climb)}（${esc(rh.biggest_climb.date)}，${rh.biggest_climb.distance_km} km）</div>
-        </div>
-        <div class="card">
-          <div class="kpi-head">
-            <span class="kpi-ico-chip tint-green">⚡</span>
-            <div class="kpi-label">100K 最快整場</div>
-          </div>
-          <div class="kpi-val">${rh.fastest_100k ? esc(rh.fastest_100k.moving_time) : '<span style="color:var(--muted)">尚無資料</span>'}</div>
-          <div class="kpi-foot">${rh.fastest_100k ? `${actLink(rh.fastest_100k)}${fitLink(rh.fastest_100k)}（${esc(rh.fastest_100k.date)}，${rh.fastest_100k.distance_km} km / ${rh.fastest_100k.avg_speed_kmh} km/h）` : "尚無符合 95–108 km 區間之騎乘"}</div>
-        </div>
-      </div>` : `<div class="card empty-note">尚無資料</div>`;
+    const rideCardsHtml = GS.sportMilestones?.renderCardsHtml?.(rh) || `<div class="card empty-note">尚無資料</div>`;
 
     const runPbs = Array.isArray(s.run_pbs) ? s.run_pbs : [];
-    const pbHtml = runPbs.length ? runPbs.map(p => `
-      <div class="card">
-        <div class="kpi-label">${esc(p.label)}（整場成績）</div>
-        <div class="kpi-val">${p.best ? esc(p.best.moving_time) : '<span style="color:var(--muted);font-size:1rem">尚無資料</span>'}</div>
-        <div class="kpi-foot">${p.best ? `${actLink(p.best, p.best.date)}${fitLink(p.best)} · ${p.best.distance_km} km · ${esc(p.best.avg_pace_per_km || "")}/km` : "未有該距離區間整場跑步紀錄"}</div>
-      </div>`).join("") : `<div class="card empty-note">尚無資料</div>`;
+    const pbHtml = GS.sportMilestones?.renderRunCardsHtml?.(runPbs) || `<div class="card empty-note">尚無資料</div>`;
 
     const share = s.sport_share_90d || { range: "", items: [] };
     const shareItems = Array.isArray(share.items) ? share.items : [];
@@ -315,6 +277,22 @@
         <td class="num">${Number(r.elevation_m || 0).toLocaleString()} m</td>
         <td class="num">${r.longest_dist ? `${actLink(r.longest_dist, `${r.longest_dist.distance_km} km`)}${fitLink(r.longest_dist)}` : "—"}</td>
       </tr>`).join("") : `<tr><td colspan="6" class="empty-note">尚無資料</td></tr>`;
+    const sportRecCards = sportRecords.length ? sportRecords.map(r => `
+      <div class="act-card">
+        <div class="act-card-top">
+          <span class="badge" style="border-left:3px solid ${sportColor(r.type)}">${esc(r.type)}</span>
+          <strong class="sport-rec-cnt">${r.count} 次</strong>
+        </div>
+        <div class="act-card-metrics">
+          <div>總時數<strong>${r.hours} hr</strong></div>
+          <div>總距離<strong>${Number(r.km || 0).toLocaleString()} km</strong></div>
+          <div>總爬升<strong>${Number(r.elevation_m || 0).toLocaleString()} m</strong></div>
+        </div>
+        <div class="sport-rec-longest">
+          <span>單次最長</span>
+          <span>${r.longest_dist ? `${actLink(r.longest_dist, `${r.longest_dist.distance_km} km`)}${fitLink(r.longest_dist)}` : "—"}</span>
+        </div>
+      </div>`).join("") : `<div class="empty-note">尚無資料</div>`;
 
     el.innerHTML = `
       <div id="sub-sp-overview" class="subpanel active">
@@ -358,17 +336,17 @@
       <div id="sub-sp-records" class="subpanel">
         <div class="section-title" style="margin-top:0">騎乘里程碑<span class="section-sub">依 Strava 全部騎乘活動計算（含 Ride / VirtualRide）</span></div>
         ${rideCardsHtml}
-        <div class="grid-2" style="margin-top:16px">
-          <div class="card table-wrap">
-            <div class="section-title" style="margin-top:0">各運動項目累計<span class="section-sub">Strava 全部歷史</span></div>
+        <div class="section-title" style="margin-top:20px">跑步里程碑<span class="section-sub">依 Strava 全部跑步整場距離區間計算（含 Run / TrailRun / VirtualRun）</span></div>
+        ${pbHtml}
+        <div class="card" style="margin-top:20px">
+          <div class="section-title" style="margin-top:0">各運動項目累計<span class="section-sub">Strava 全部歷史</span></div>
+          <div class="desktop-table table-wrap">
             <table>
               <thead><tr><th>種類</th><th class="num">次數</th><th class="num">總時數</th><th class="num">總距離</th><th class="num">總爬升</th><th class="num">單次最長</th></tr></thead>
               <tbody>${sportRecRows}</tbody>
             </table>
           </div>
-          <div>
-            <div class="grid-kpi">${pbHtml}</div>
-          </div>
+          <div class="mobile-list">${sportRecCards}</div>
         </div>
       </div>
 
@@ -411,6 +389,7 @@
         GS.core.setDocScrollY?.(0, true);
       },
     });
+    GS.sportMilestones?.bindCards?.(el, allActs, rh, runPbs);
     renderHistoryList();
 
     el.querySelector("#hist-list")?.addEventListener("click", e => {

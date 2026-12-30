@@ -132,18 +132,21 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
     rides = [a for a in acts if (a.get("sport_type") or a.get("type") or "") in {"Ride", "VirtualRide", "GravelRide"}]
     ride_highlights = None
     if rides:
-        longest_ride = max(rides, key=lambda a: a.get("distance") or 0)
-        biggest_ride_climb = max(rides, key=lambda a: a.get("total_elevation_gain") or 0)
+        by_dist = sorted(rides, key=lambda a: a.get("distance") or 0, reverse=True)
+        by_climb = sorted(rides, key=lambda a: a.get("total_elevation_gain") or 0, reverse=True)
         fastest_100k_cand = [a for a in rides if 95000 <= (a.get("distance") or 0) <= 108000 and (a.get("moving_time") or 0) > 0]
-        fastest_100k = min(fastest_100k_cand, key=lambda a: a["moving_time"] / a["distance"]) if fastest_100k_cand else None
+        fastest_100k_cand.sort(key=lambda a: a["moving_time"] / a["distance"])
         ride_highlights = {
             "total_count": len(rides),
             "total_km": round(sum((a.get("distance") or 0) for a in rides) / 1000, 1),
             "total_hours": round(sum((a.get("moving_time") or 0) for a in rides) / 3600, 1),
             "total_elevation_m": int(round(sum((a.get("total_elevation_gain") or 0) for a in rides))),
-            "longest_ride": slim_strava_activity(longest_ride),
-            "biggest_climb": slim_strava_activity(biggest_ride_climb),
-            "fastest_100k": slim_strava_activity(fastest_100k) if fastest_100k else None,
+            "longest_ride": slim_strava_activity(by_dist[0]),
+            "biggest_climb": slim_strava_activity(by_climb[0]),
+            "fastest_100k": slim_strava_activity(fastest_100k_cand[0]) if fastest_100k_cand else None,
+            "longest_top3": [slim_strava_activity(a) for a in by_dist[:3]],
+            "biggest_climb_top3": [slim_strava_activity(a) for a in by_climb[:3]],
+            "fastest_100k_top3": [slim_strava_activity(a) for a in fastest_100k_cand[:3]],
         }
 
     runs = [
@@ -157,7 +160,11 @@ def aggregate_strava(data_dir: Path, today: date) -> dict[str, Any]:
         tol = 0.04 if target >= 21097 else 0.03
         cand = [a for a in runs if abs((a.get("distance") or 0) - target) <= target * tol]
         cand.sort(key=lambda a: a["moving_time"] / a["distance"])
-        run_pbs.append({"label": LABELS[target], "best": slim_strava_activity(cand[0]) if cand else None})
+        run_pbs.append({
+            "label": LABELS[target],
+            "best": slim_strava_activity(cand[0]) if cand else None,
+            "top3": [slim_strava_activity(a) for a in cand[:3]],
+        })
 
     # Weekly volume (last 12 ISO weeks, Monday-start)
     cur_monday = today - timedelta(days=today.weekday())

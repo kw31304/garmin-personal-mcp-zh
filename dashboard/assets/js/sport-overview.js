@@ -126,7 +126,7 @@
               ${KIND_ORDER.map(k => `<button type="button" class="ov-mode-btn" data-ov-kind="${k}">${KIND_META[k].label}</button>`).join("")}
             </div>
             <div class="ov-card-nav">
-              <button type="button" class="ov-card-btn" data-ov-goal-cfg="1" title="設定運動目標" aria-label="設定運動目標">${ico("sliders")}</button>
+              <button type="button" class="ov-card-btn" data-ov-act="today" title="回到今日" aria-label="回到今日">${ico("rotate-ccw")}</button>
               <button type="button" class="ov-card-btn" data-ov-act="prev" aria-label="上一期">${ico("chevron-left")}</button>
               <button type="button" class="ov-card-btn" data-ov-act="next" aria-label="下一期">${ico("chevron-right")}</button>
             </div>
@@ -139,6 +139,7 @@
     const hostEl = container.querySelector("#ov-window-card");
     const headIcoEl = container.querySelector("#ov-head-ico");
     const headTitleEl = container.querySelector("#ov-head-title");
+    const todayBtn = container.querySelector('[data-ov-act="today"]');
     const prevBtn = container.querySelector('[data-ov-act="prev"]');
     const nextBtn = container.querySelector('[data-ov-act="next"]');
     const paneEl = container.querySelector("#ov-card-pane");
@@ -174,6 +175,7 @@
 
       if (headIcoEl) headIcoEl.innerHTML = ico(meta.icon);
       if (headTitleEl) headTitleEl.textContent = title;
+      if (todayBtn) todayBtn.disabled = !canNext();
       if (prevBtn) prevBtn.disabled = !canPrev();
       if (nextBtn) nextBtn.disabled = !canNext();
       hostEl.querySelectorAll("[data-ov-kind]").forEach(b => {
@@ -356,6 +358,17 @@
       return true;
     };
 
+    const goToday = () => {
+      if (!canNext()) return false;
+      const wasActive = Boolean(trendZoneEl.querySelector(".chart-svg.has-active"));
+      offsets[kind] = 0;
+      ssSet(KIND_META[kind].ssKey, 0);
+      const rangeChanged = syncChartWindowToOffset(kind);
+      renderUpper("next", true);
+      if (rangeChanged) renderTrendChart(wasActive);
+      return true;
+    };
+
     hostEl.querySelectorAll("[data-ov-kind]").forEach(btn => {
       btn.addEventListener("click", e => {
         e.stopPropagation();
@@ -369,9 +382,9 @@
       });
     });
 
-    hostEl.querySelector('[data-ov-goal-cfg]')?.addEventListener("click", e => {
+    todayBtn?.addEventListener("click", e => {
       e.stopPropagation();
-      GS.settingsModal?.open?.("goals");
+      goToday();
     });
     prevBtn?.addEventListener("click", e => {
       e.stopPropagation();

@@ -226,7 +226,7 @@
         </div>
         <div class="card">
           <div class="kpi-head">
-            <span class="kpi-ico-chip tint-strava">⚡</span>
+            <span class="kpi-ico-chip tint-strava">${ico("zap")}</span>
             <div class="kpi-label">Strava 15分額度</div>
           </div>
           <div class="kpi-val">${rl.read_15m_remaining ?? "—"}<span class="kpi-unit">/ ${rl.read_15m_limit ?? 100}</span></div>
@@ -242,7 +242,7 @@
         </div>
         <div class="card">
           <div class="kpi-head">
-            <span class="kpi-ico-chip ${(gc.total_error_chunks || 0) > 0 ? "tint-amber" : "tint-green"}">✓</span>
+            <span class="kpi-ico-chip ${(gc.total_error_chunks || 0) > 0 ? "tint-amber" : "tint-green"}">${ico("check")}</span>
             <div class="kpi-label">錯誤與狀態</div>
           </div>
           <div class="kpi-val" style="color:${(gc.total_error_chunks || 0) > 0 ? "var(--rose)" : "var(--green)"}">${gc.total_error_chunks ?? 0}<span class="kpi-unit">錯誤</span></div>

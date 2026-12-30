@@ -112,7 +112,7 @@
       <div class="grid-4">
         <div class="card">
           <div class="kpi-head">
-            <span class="kpi-ico-chip tint-indigo">⚖</span>
+            <span class="kpi-ico-chip tint-indigo">${ico("scale")}</span>
             <div class="kpi-label">體重與體脂（最新）</div>
           </div>
           <div class="kpi-val">${latest ? fmtVal(latest.weight_kg, "kg") : fmtVal(null)}</div>
@@ -120,7 +120,7 @@
         </div>
         <div class="card">
           <div class="kpi-head">
-            <span class="kpi-ico-chip tint-green">✦</span>
+            <span class="kpi-ico-chip tint-green">${ico("sparkles")}</span>
             <div class="kpi-label">骨骼肌與內臟脂肪</div>
           </div>
           <div class="kpi-val">${latest && latest.skeletal_muscle_pct != null ? fmtVal(latest.skeletal_muscle_pct, "%") : fmtVal(null)}</div>
@@ -128,7 +128,7 @@
         </div>
         <div class="card">
           <div class="kpi-head">
-            <span class="kpi-ico-chip tint-amber">◷</span>
+            <span class="kpi-ico-chip tint-amber">${ico("clock")}</span>
             <div class="kpi-label">身體年齡／體能年齡</div>
           </div>
           <div class="kpi-val" style="color:var(--green)">${latest && latest.body_age != null ? fmtVal(latest.body_age, "歲") : (fa && fa.fitness_age != null ? fmtVal(fa.fitness_age, "歲") : fmtVal(null))}</div>

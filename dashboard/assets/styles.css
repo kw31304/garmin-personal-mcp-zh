@@ -1007,6 +1007,63 @@ body.mgr-open .bottom-nav {
   font-weight: 600;
   color: var(--muted);
 }
+
+/* 騎乘里程碑精簡主卡與前三名共用彈窗 */
+.ride-ms-card {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.15s ease, background-color 0.15s ease;
+}
+.ride-ms-card:hover:not(:disabled) { background: var(--card-hover); border-color: var(--border-strong); }
+.ride-ms-card:active:not(:disabled) { transform: scale(0.985); }
+.ride-ms-card:disabled { cursor: default; }
+.ride-ms-card .kpi-val { min-height: 1.15em; display: flex; align-items: baseline; }
+.ride-ms-card .ms-empty { color: var(--muted); font-size: 0.96rem; font-weight: 600; }
+.ride-ms-dialog { width: min(560px, 100%); }
+.ride-ms-body { display: flex; flex-direction: column; gap: 12px; }
+.ride-top3-sec {
+  border: 1px solid var(--card-border);
+  border-radius: 16px;
+  background: var(--card-inner);
+  padding: 12px 14px;
+}
+.ride-top3-sec.is-focus {
+  border-color: rgba(234, 88, 12, 0.55);
+  box-shadow: 0 0 0 1px rgba(234, 88, 12, 0.24);
+}
+.ride-top3-sec-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.ride-top3-sec-head h4 { margin: 0; font-size: 0.86rem; font-weight: 750; color: var(--text-strong); }
+.ride-top3-list { display: flex; flex-direction: column; gap: 8px; }
+.ride-top3-row {
+  display: flex; align-items: flex-start; gap: 10px;
+  padding: 8px 10px; border-radius: 12px;
+  background: var(--card); border: 1px solid var(--border);
+}
+.ride-rank-badge {
+  min-width: 28px; height: 24px; padding: 0 6px; border-radius: 999px;
+  font-size: 0.72rem; font-weight: 800; display: inline-flex;
+  align-items: center; justify-content: center; flex-shrink: 0;
+  background: var(--badge-bg); color: var(--muted);
+}
+.ride-rank-badge.r-1 { background: rgba(245, 158, 11, 0.20); color: #b45309; }
+.ride-rank-badge.r-2 { background: rgba(100, 116, 139, 0.18); color: #475569; }
+.ride-rank-badge.r-3 { background: rgba(234, 88, 12, 0.16); color: #c2410c; }
+[data-theme="dark"] .ride-rank-badge.r-1 { color: #fcd34d; }
+[data-theme="dark"] .ride-rank-badge.r-2 { color: #cbd5e1; }
+[data-theme="dark"] .ride-rank-badge.r-3 { color: #fdba74; }
+.ride-top3-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.ride-top3-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.ride-top3-val { font-size: 0.96rem; font-weight: 800; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.ride-top3-date, .ride-top3-meta { font-size: 0.74rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.ride-top3-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 0.80rem; }
 /* ---------------- 訓練日曆（置頂固定月曆與可捲動底部清單） ---------------- */
 body[data-page="calendar"] .app-shell {
   height: 100dvh;
@@ -2355,6 +2412,19 @@ a.fit-link:hover { background: rgba(2, 132, 199, 0.20); }
   color: var(--muted);
 }
 .act-card-metrics strong { display: block; color: var(--text-strong); font-size: 0.86rem; font-weight: 700; margin-top: 1px; }
+.mobile-list .act-card:last-child { margin-bottom: 0; }
+.sport-rec-cnt { font-size: 0.86rem; color: var(--text-strong); font-variant-numeric: tabular-nums; }
+.sport-rec-longest {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
 
 /* ---------------- Controls, Progress, Pager & Logs ---------------- */
 .prog-track {
