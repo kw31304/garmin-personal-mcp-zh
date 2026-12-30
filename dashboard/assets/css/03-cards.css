@@ -171,6 +171,11 @@
   .ov-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
 }
 .ov-stat-card {
+  appearance: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -179,7 +184,14 @@
   background: var(--card-inner);
   border: 1px solid var(--card-border);
   min-width: 0;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
 }
+.ov-stat-card:hover {
+  background: var(--card-hover);
+  border-color: var(--border-strong);
+}
+.ov-stat-card:active { transform: scale(0.985); }
 .ov-stat-card .kpi-ico-chip { width: 28px; height: 28px; }
 .ov-stat-val {
   display: flex;

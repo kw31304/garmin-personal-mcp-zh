@@ -12,6 +12,7 @@
   const CUR_MONTH = String(_NOW.getMonth() + 1).padStart(2, "0");
   const CUR_YM = `${CUR_YEAR}-${CUR_MONTH}`;
   let HIST_YM = CUR_YM;
+  let HIST_RANGE = null;
   let HIST_QUERY = "";
   let HIST_PAGE = 1;
   let HIST_FILTERED = [];
@@ -24,12 +25,23 @@
       const subParam = params.get("sub");
       if (subParam) ssSet("gs_subtab_sport", subParam === "sp-trends" ? "sp-overview" : subParam);
       if (params.has("q")) ssSet("gs_hist_q", params.get("q") || "");
-      if (params.get("all") === "1") ssSet("gs_hist_ym", "");
+      if (params.get("all") === "1") {
+        ssSet("gs_hist_ym", "");
+        ssSet("gs_hist_range", "");
+      }
     }
     const ssYm = ssGet("gs_hist_ym");
+    const ssRange = ssGet("gs_hist_range");
     const ssQ = ssGet("gs_hist_q");
     const ssP = ssGet("gs_hist_page");
     HIST_YM = ssYm !== null ? ssYm : CUR_YM;
+    HIST_RANGE = null;
+    if (ssRange) {
+      try {
+        const parsed = JSON.parse(ssRange);
+        if (parsed && parsed.start && parsed.end) HIST_RANGE = parsed;
+      } catch (_) {}
+    }
     HIST_QUERY = ssQ !== null ? ssQ : "";
     HIST_PAGE = ssP ? Math.max(1, Number(ssP) || 1) : 1;
   }
@@ -37,6 +49,7 @@
 
   function saveHistoryState() {
     ssSet("gs_hist_ym", HIST_YM);
+    ssSet("gs_hist_range", HIST_RANGE ? JSON.stringify(HIST_RANGE) : "");
     ssSet("gs_hist_q", HIST_QUERY);
     ssSet("gs_hist_page", HIST_PAGE);
   }
@@ -50,6 +63,11 @@
   }
 
   function applyHistFilter(opts = {}) {
+    if (opts.range !== undefined) {
+      HIST_RANGE = opts.range;
+    } else if (opts.ym !== undefined) {
+      HIST_RANGE = null;
+    }
     if (opts.ym !== undefined) {
       HIST_YM = opts.ym;
       const ymEl = document.getElementById("hist-ym");
@@ -72,8 +90,12 @@
     const all = getAllStravaActivities();
     const q = HIST_QUERY.trim().toLowerCase();
     const filtered = all.filter(a => {
-      const d = a.date || "";
-      if (HIST_YM && !d.startsWith(HIST_YM)) return false;
+      const d = a.date || (a.start_date_local || "").slice(0, 10);
+      if (HIST_RANGE) {
+        if (d < HIST_RANGE.start || d > HIST_RANGE.end) return false;
+      } else if (HIST_YM && !d.startsWith(HIST_YM)) {
+        return false;
+      }
       if (q) {
         const hay = `${a.name || ""} ${a.type || ""} ${a.location || ""} ${d}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -98,25 +120,31 @@
     const qBadgeEl = document.getElementById("hist-q-badge");
     if (qBadgeEl) {
       const qTrim = HIST_QUERY.trim();
-      qBadgeEl.innerHTML = qTrim
+      const rangeChip = HIST_RANGE
+        ? `<button type="button" class="btn btn-sm hist-q-chip" id="hist-clear-range" title="清除日期區間篩選">${ico("calendar", "ico ico-sm")}<span>${esc(HIST_RANGE.label || `${HIST_RANGE.start} ~ ${HIST_RANGE.end}`)}</span>${ico("x", "ico ico-sm")}</button>`
+        : "";
+      const qChip = qTrim
         ? `<button type="button" class="btn btn-sm hist-q-chip" id="hist-clear-q" title="清除關鍵字搜尋">${ico("search", "ico ico-sm")}<span>${esc(qTrim)}</span>${ico("x", "ico ico-sm")}</button>`
         : "";
+      qBadgeEl.innerHTML = `${rangeChip}${qChip}`;
+      qBadgeEl.querySelector("#hist-clear-range")?.addEventListener("click", () => applyHistFilter({ range: null }));
       qBadgeEl.querySelector("#hist-clear-q")?.addEventListener("click", () => applyHistFilter({ query: "" }));
     }
 
     if (!shown.length) {
       HIST_FILTERED = [];
       HIST_OFFSET = 0;
-      const canBroaden = Boolean(HIST_QUERY.trim() && HIST_YM);
-      listEl.innerHTML = `<div class="empty-note">查無符合條件的 Strava 活動。${canBroaden ? `<button type="button" class="btn btn-sm" id="hist-search-all-btn" style="margin-left:8px">搜尋全部時期</button>` : ""}</div>`;
-      listEl.querySelector("#hist-search-all-btn")?.addEventListener("click", () => applyHistFilter({ ym: "" }));
+      const canBroaden = Boolean((HIST_QUERY.trim() && (HIST_YM || HIST_RANGE)) || HIST_RANGE);
+      listEl.innerHTML = `<div class="empty-note">查無符合條件的 Strava 活動。${canBroaden ? `<button type="button" class="btn btn-sm" id="hist-search-all-btn" style="margin-left:8px">顯示全部時期</button>` : ""}</div>`;
+      listEl.querySelector("#hist-search-all-btn")?.addEventListener("click", () => applyHistFilter({ ym: "", range: null }));
       return;
     }
 
+    const sameRangeYr = HIST_RANGE && HIST_RANGE.start.slice(0, 4) === HIST_RANGE.end.slice(0, 4);
     const rowsHtml = shown.map((a, idx) => {
       const d = a.date || (a.start_date_local || "").slice(0, 10);
       const t = (a.start_date_local || "").slice(11, 16);
-      const dateTxt = HIST_YM ? d.slice(5) : d;
+      const dateTxt = (HIST_YM || sameRangeYr) ? d.slice(5) : d;
       const timeText = [dateTxt, t].filter(Boolean).join(" ");
       const locHtml = a.location
         ? `<span class="cal-event-loc" title="${esc(a.location)}">${esc(a.location)}</span>`
@@ -290,7 +318,7 @@
 
     el.innerHTML = `
       <div id="sub-sp-overview" class="subpanel active">
-        <div class="section-title">近況與趨勢<span class="section-sub">已同步 ${s.total_activities ?? 0} 筆活動（${esc(s.earliest_date || "—")} ~ ${esc(s.latest_date || "—")}）· 切換週／月／年並可左右滑動瀏覽</span></div>
+        <div class="section-title">近況與趨勢</div>
         <div id="sp-overview-windows"></div>
         <div class="${(DATA.garmin && DATA.garmin.epoc_summary) ? "grid-2-asym" : ""}" style="margin-top:16px">
           <div class="card">
@@ -362,7 +390,27 @@
       { id: "sp-records", label: "運動統計與最佳", icon: "trophy" },
       { id: "sp-starred", label: "星號路段", icon: "star" },
     ]);
-    GS.sportOverview?.mountWindowCards?.(el.querySelector("#sp-overview-windows"), allActs, s.earliest_date, s);
+    GS.sportOverview?.mountWindowCards?.(el.querySelector("#sp-overview-windows"), allActs, s.earliest_date, s, {
+      onSelectPeriod: ({ kind: pKind, startIso, endIso, title }) => {
+        const ymSel = el.querySelector("#hist-ym");
+        const hasOpt = val => Boolean(ymSel && [...ymSel.options].some(o => o.value === val));
+        if (pKind === "month") {
+          const ym = startIso.slice(0, 7);
+          if (hasOpt(ym)) applyHistFilter({ range: null, ym, query: "" });
+          else applyHistFilter({ range: { start: startIso, end: endIso, label: `${startIso} ~ ${endIso}` }, ym: "", query: "" });
+        } else if (pKind === "year") {
+          const yr = startIso.slice(0, 4);
+          if (hasOpt(yr)) applyHistFilter({ range: null, ym: yr, query: "" });
+          else applyHistFilter({ range: { start: startIso, end: endIso, label: `${yr} 年` }, ym: "", query: "" });
+        } else {
+          const label = `${title ? `${title} · ` : ""}${startIso} ~ ${endIso}`;
+          applyHistFilter({ range: { start: startIso, end: endIso, label }, ym: "", query: "" });
+        }
+        ssSet("gs_scroll_sport_sp-history", 0);
+        el._activateSubtab?.("sp-history", { dir: "next" });
+        GS.core.setDocScrollY?.(0, true);
+      },
+    });
     renderHistoryList();
 
     el.querySelector("#hist-list")?.addEventListener("click", e => {
@@ -385,16 +433,16 @@
       GS.starred.mount(el, rawStarredSegs);
     }
 
-    el.querySelector("#hist-ym")?.addEventListener("change", e => applyHistFilter({ ym: e.target.value }));
-    el.querySelector("#hist-cur-month")?.addEventListener("click", () => applyHistFilter({ ym: CUR_YM, query: "" }));
-    el.querySelector("#hist-reset")?.addEventListener("click", () => applyHistFilter({ ym: "", query: "" }));
+    el.querySelector("#hist-ym")?.addEventListener("change", e => applyHistFilter({ ym: e.target.value, range: null }));
+    el.querySelector("#hist-cur-month")?.addEventListener("click", () => applyHistFilter({ ym: CUR_YM, range: null, query: "" }));
+    el.querySelector("#hist-reset")?.addEventListener("click", () => applyHistFilter({ ym: "", range: null, query: "" }));
     if (window._gsHistSearchHandler && typeof window.removeEventListener === "function") {
       window.removeEventListener("gs:histsearch", window._gsHistSearchHandler);
     }
     window._gsHistSearchHandler = ev => {
       if (!document.getElementById("hist-list")) return;
       const d = (ev && ev.detail) || {};
-      applyHistFilter(d.resetDates ? { query: d.query || "", ym: "" } : { query: d.query || "" });
+      applyHistFilter(d.resetDates ? { query: d.query || "", ym: "", range: null } : { query: d.query || "" });
     };
     window.addEventListener?.("gs:histsearch", window._gsHistSearchHandler);
   }

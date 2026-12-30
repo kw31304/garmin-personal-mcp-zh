@@ -77,7 +77,7 @@
     return `<div class="ov-goals-slot"><div class="ov-goals-wrap">${rings}</div></div>`;
   }
 
-  function mountWindowCards(container, acts, earliestDate, stravaData) {
+  function mountWindowCards(container, acts, earliestDate, stravaData, opts) {
     if (!container) return;
     const list = Array.isArray(acts) ? acts : [];
     const minIso = parseIsoDate(earliestDate) ? String(earliestDate).slice(0, 10) : "";
@@ -189,25 +189,33 @@
       paneEl.style.removeProperty("--enter-x");
       paneEl.innerHTML = `
         <div class="ov-stat-grid">
-          <div class="ov-stat-card" title="運動時數" aria-label="運動時數 ${stats.hours} 小時">
+          <button type="button" class="ov-stat-card" data-ov-drill="1" title="查看當期活動清單（運動時數）" aria-label="運動時數 ${stats.hours} 小時，查看當期活動清單">
             <span class="kpi-ico-chip tint-garmin">${ico("clock")}</span>
             <div class="ov-stat-val"><strong>${stats.hours}</strong><span>小時</span></div>
-          </div>
-          <div class="ov-stat-card" title="運動距離" aria-label="運動距離 ${stats.km} 公里">
+          </button>
+          <button type="button" class="ov-stat-card" data-ov-drill="1" title="查看當期活動清單（運動距離）" aria-label="運動距離 ${stats.km} 公里，查看當期活動清單">
             <span class="kpi-ico-chip tint-strava">${ico("route")}</span>
             <div class="ov-stat-val"><strong>${stats.km}</strong><span>km</span></div>
-          </div>
-          <div class="ov-stat-card" title="總爬升" aria-label="總爬升 ${stats.elevation_m.toLocaleString()} 公尺">
+          </button>
+          <button type="button" class="ov-stat-card" data-ov-drill="1" title="查看當期活動清單（總爬升）" aria-label="總爬升 ${stats.elevation_m.toLocaleString()} 公尺，查看當期活動清單">
             <span class="kpi-ico-chip tint-amber">${ico("mountain")}</span>
             <div class="ov-stat-val"><strong>${stats.elevation_m.toLocaleString()}</strong><span>m</span></div>
-          </div>
-          <div class="ov-stat-card" title="活動次數" aria-label="活動次數 ${stats.count} 次">
+          </button>
+          <button type="button" class="ov-stat-card" data-ov-drill="1" title="查看當期活動清單（活動次數）" aria-label="活動次數 ${stats.count} 次，查看當期活動清單">
             <span class="kpi-ico-chip tint-green">${ico("hash")}</span>
             <div class="ov-stat-val"><strong>${stats.count}</strong><span>次</span></div>
-          </div>
+          </button>
         </div>
-        <div class="kpi-foot" style="margin-top:6px;opacity:0.78;font-size:0.72rem">${esc(stats.range)}（${meta.spanHint}）</div>
         ${renderPeriodGoalsHtml(list, startIso, endIso, kind)}`;
+
+      paneEl.querySelectorAll("[data-ov-drill]").forEach(btn => {
+        btn.addEventListener("click", e => {
+          e.stopPropagation();
+          if (typeof opts?.onSelectPeriod === "function") {
+            opts.onSelectPeriod({ kind, offset: offsets[kind], startIso, endIso, title });
+          }
+        });
+      });
 
       paneEl.querySelectorAll("[data-ov-goal-cfg]").forEach(btn => {
         btn.addEventListener("click", e => {
