@@ -1,8 +1,10 @@
 """Strava 運動活動、鄉鎮定位、最佳紀錄與星號路段儀錶板資料聚合模組。"""
 from __future__ import annotations
 
+import bisect
 from collections import defaultdict
 from datetime import date, timedelta
+import math
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +16,7 @@ from starred_prefs import load_starred_prefs
 
 
 def _downsample_segment_profile(streams: Any, max_points: int = 120) -> list[list[float]]:
-    """Convert Strava segment streams into compact [dist_km, alt_m, lat, lng] samples."""
+    """Convert Strava segment streams into distance-smoothed [dist_km, alt_m, lat, lng] samples."""
     if not isinstance(streams, dict):
         return []
     dists = (streams.get("distance") or {}).get("data")
@@ -25,22 +27,44 @@ def _downsample_segment_profile(streams: Any, max_points: int = 120) -> list[lis
     n = min(len(dists), len(alts))
     if n < 2:
         return []
-    has_ll = isinstance(latlngs, list) and len(latlngs) >= n
-    if n <= max_points:
-        indices = list(range(n))
-    else:
-        step = (n - 1) / (max_points - 1)
-        indices = [round(k * step) for k in range(max_points - 1)] + [n - 1]
-    out: list[list[float]] = []
-    for i in indices:
+    pairs: list[tuple[float, float, int]] = []
+    for i in range(n):
         try:
-            dk = round(float(dists[i]) / 1000.0, 3)
-            am = round(float(alts[i]), 1)
+            pairs.append((float(dists[i]), float(alts[i]), i))
         except (TypeError, ValueError):
             continue
-        if has_ll and isinstance(latlngs[i], list) and len(latlngs[i]) == 2:
+    m = len(pairs)
+    if m < 2:
+        return []
+    s_dists = [p[0] for p in pairs]
+    s_alts = [p[1] for p in pairs]
+    span_m = max(0.0, s_dists[-1] - s_dists[0])
+    sigma = max(30.0, min(90.0, span_m * 0.0085))
+    cutoff = sigma * 2.5
+
+    has_ll = isinstance(latlngs, list) and len(latlngs) >= n
+    if m <= max_points:
+        indices = list(range(m))
+    else:
+        step = (m - 1) / (max_points - 1)
+        indices = [round(k * step) for k in range(max_points - 1)] + [m - 1]
+    out: list[list[float]] = []
+    for p_idx in indices:
+        dc, alt_raw, orig_i = pairs[p_idx]
+        lo = bisect.bisect_left(s_dists, dc - cutoff)
+        hi = bisect.bisect_right(s_dists, dc + cutoff)
+        wsum = 0.0
+        vsum = 0.0
+        for j in range(lo, hi):
+            dd = s_dists[j] - dc
+            w = math.exp(-0.5 * (dd / sigma) ** 2)
+            wsum += w
+            vsum += w * s_alts[j]
+        dk = round(dc / 1000.0, 3)
+        am = round(vsum / wsum if wsum > 0 else alt_raw, 1)
+        if has_ll and isinstance(latlngs[orig_i], list) and len(latlngs[orig_i]) == 2:
             try:
-                out.append([dk, am, round(float(latlngs[i][0]), 5), round(float(latlngs[i][1]), 5)])
+                out.append([dk, am, round(float(latlngs[orig_i][0]), 5), round(float(latlngs[orig_i][1]), 5)])
                 continue
             except (TypeError, ValueError):
                 pass

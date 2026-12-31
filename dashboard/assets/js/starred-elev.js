@@ -20,11 +20,35 @@
       grade: 0,
     })).filter(p => Number.isFinite(p.dist_km) && Number.isFinite(p.alt_m));
     if (pts.length < 2) return [];
+
+    const spanKm = Math.max(0, pts[pts.length - 1].dist_km - pts[0].dist_km);
+    const sigmaKm = Math.max(0.03, Math.min(0.09, spanKm * 0.0085));
+    const cutoffKm = sigmaKm * 2.5;
+    const rawAlts = pts.map(p => p.alt_m);
     for (let i = 0; i < pts.length; i++) {
-      const a = pts[Math.max(0, i - 1)];
-      const b = pts[Math.min(pts.length - 1, i + 1)];
-      const dd = (b.dist_km - a.dist_km) * 1000;
-      pts[i].grade = dd > 5 ? Math.round(((b.alt_m - a.alt_m) / dd) * 1000) / 10 : 0;
+      let wSum = 0, vSum = 0;
+      for (let j = i; j >= 0; j--) {
+        const dd = pts[i].dist_km - pts[j].dist_km;
+        if (dd > cutoffKm) break;
+        const w = Math.exp(-0.5 * (dd / sigmaKm) * (dd / sigmaKm));
+        wSum += w; vSum += w * rawAlts[j];
+      }
+      for (let j = i + 1; j < pts.length; j++) {
+        const dd = pts[j].dist_km - pts[i].dist_km;
+        if (dd > cutoffKm) break;
+        const w = Math.exp(-0.5 * (dd / sigmaKm) * (dd / sigmaKm));
+        wSum += w; vSum += w * rawAlts[j];
+      }
+      if (wSum > 0) pts[i].alt_m = Math.round((vSum / wSum) * 10) / 10;
+    }
+
+    const halfSpanKm = Math.max(0.055, Math.min(0.15, spanKm * 0.015));
+    for (let i = 0; i < pts.length; i++) {
+      let li = i, ri = i;
+      while (li > 0 && pts[i].dist_km - pts[li].dist_km < halfSpanKm) li--;
+      while (ri < pts.length - 1 && pts[ri].dist_km - pts[i].dist_km < halfSpanKm) ri++;
+      const dd = (pts[ri].dist_km - pts[li].dist_km) * 1000;
+      pts[i].grade = dd > 5 ? Math.round(((pts[ri].alt_m - pts[li].alt_m) / dd) * 1000) / 10 : 0;
     }
     return pts;
   }
