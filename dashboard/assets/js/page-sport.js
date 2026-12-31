@@ -79,7 +79,6 @@
     }
     HIST_PAGE = 1;
     saveHistoryState();
-    GS.sportMilestones?.bindCards?.(el, allActs, rh, runPbs);
     renderHistoryList();
   }
 
